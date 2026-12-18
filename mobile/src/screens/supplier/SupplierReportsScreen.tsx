@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { View } from 'react-native';
 import { StatTile } from '../../charts';
+import { CollaborationSection } from '../../collaboration';
 import { useApi } from '../../hooks';
 import { colors, dateText, money, qty, space } from '../../theme';
 import { Card, Chips, ErrorView, KV, Loading, Screen, SectionTitle, T } from '../../ui';
@@ -22,6 +23,7 @@ export default function SupplierReportsScreen() {
             <KV k="طلبات مفتوحة" v={String(r.open_orders)} />
             <KV k="مواد بمخزون منخفض" v={String(r.low_stock_items)} />
           </Card>
+          <CollaborationSection data={r.collaboration} title="التقارب والنقاش مع أصحاب الأعمال" returning="أصحاب أعمال يتعاملون معك باستمرار" />
           <SectionTitle title="الأكثر مبيعًا" />
           <Card>
             {r.best_materials.length ? r.best_materials.map((b: any) => (

@@ -1,5 +1,7 @@
 from django.db import transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import mixins, permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
@@ -7,11 +9,14 @@ from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.approvals import submit_for_approval
+from core.images import prepare_image
 from core.permissions import HasBusinessProfile
+from core.protection import CatalogProtectionMixin
 from inventory import service as stock
 from inventory.serializers import MovementSerializer, StockAdjustSerializer
 
-from .models import BusinessImage, BusinessProfile, Category, Offer, OfferImage, ProfileStatus
+from .models import BusinessImage, BusinessProfile, Category, Offer, OfferImage, ProfileStatus, SalePoint
 from .search import public_offers, search_offers
 from .serializers import (
     BusinessOwnerSerializer,
@@ -21,9 +26,11 @@ from .serializers import (
     ImageUploadSerializer,
     OfferOwnerSerializer,
     OfferPublicSerializer,
+    SalePointSerializer,
 )
 
 MAX_IMAGES = 8
+COMPARE_MAX = 3
 
 
 class ReadOnlyOrStaff(permissions.BasePermission):
@@ -48,7 +55,7 @@ class CategoryViewSet(viewsets.ModelViewSet):
         return qs
 
 
-class OfferViewSet(viewsets.ReadOnlyModelViewSet):
+class OfferViewSet(CatalogProtectionMixin, viewsets.ReadOnlyModelViewSet):
     """Public browsing and search (no sign-in required)."""
 
     serializer_class = OfferPublicSerializer
@@ -61,10 +68,10 @@ class OfferViewSet(viewsets.ReadOnlyModelViewSet):
 
     @action(detail=False, methods=["get"])
     def compare(self, request):
-        ids = [int(x) for x in request.query_params.get("ids", "").split(",") if x.strip().isdigit()][:4]
+        ids = [int(x) for x in request.query_params.get("ids", "").split(",") if x.strip().isdigit()][:COMPARE_MAX]
         if len(ids) < 2:
-            raise ValidationError({"ids": "اختر عرضين على الأقل للمقارنة."})
-        offers = list(public_offers().filter(pk__in=ids))
+            raise ValidationError({"ids": "اختر عرضين على الأقل للمقارنة، وحتى ثلاثة."})
+        offers = sorted(public_offers().filter(pk__in=ids), key=lambda o: ids.index(o.pk))
         data = OfferPublicSerializer(offers, many=True, context={"request": request}).data
         units = {o.price_unit for o in offers}
         return Response({
@@ -73,13 +80,39 @@ class OfferViewSet(viewsets.ReadOnlyModelViewSet):
             "note": None if len(units) == 1 else "وحدات السعر مختلفة؛ قارن مع الانتباه لوحدة كل عرض.",
         })
 
+    @action(detail=True, methods=["get"])
+    def ratings(self, request, pk=None):
+        """Everything the rating sheet in the search page shows: the shop's rating and latest reviews, whether
+        this visitor may rate it now, and its competitors (same category), similar products first."""
+        from reviews.views import rating_sheet
 
-class BusinessViewSet(viewsets.ReadOnlyModelViewSet):
+        offer = self.get_object()
+        data = rating_sheet(offer.business, request.user)
+        rivals = list(
+            public_offers().filter(category_id=offer.category_id, is_available=True)
+            .exclude(business_id=offer.business_id)
+            .order_by("-business__rating_avg", "-business__rating_count", "price")[:60]
+        )
+        # The closest product first («كنافة» against «كنافة»), then the best rated (sort keeps that order).
+        words = set(offer.title.split())
+        rivals.sort(key=lambda r: -len(words & set(r.title.split())))
+        unique = {}
+        for rival in rivals:  # one product per competing shop
+            unique.setdefault(rival.business_id, rival)
+        data["competitors"] = OfferPublicSerializer(
+            list(unique.values())[:6], many=True, context={"request": request}
+        ).data
+        return Response(data)
+
+
+class BusinessViewSet(CatalogProtectionMixin, viewsets.ReadOnlyModelViewSet):
     serializer_class = BusinessPublicSerializer
     permission_classes = [permissions.AllowAny]
 
     def get_queryset(self):
-        qs = BusinessProfile.objects.filter(status=ProfileStatus.ACTIVE).select_related("category", "city", "area")
+        qs = BusinessProfile.objects.filter(status=ProfileStatus.ACTIVE).select_related(
+            "category", "city", "area"
+        ).prefetch_related("work_images", "sale_points__city", "sale_points__area", "sale_points__business")
         p = self.request.query_params
         if p.get("city"):
             qs = qs.filter(city_id=p["city"])
@@ -109,8 +142,9 @@ class MyBusinessView(APIView):
             return Response({"detail": "لديك ملف مشروع بالفعل."}, status=400)
         ser = BusinessOwnerSerializer(data=request.data, context={"request": request})
         ser.is_valid(raise_exception=True)
-        ser.save(owner=request.user)
-        return Response(ser.data, status=201)
+        bp = ser.save(owner=request.user)
+        submit_for_approval(bp, "business")  # visible to customers only after the administrator approves
+        return Response(BusinessOwnerSerializer(bp, context={"request": request}).data, status=201)
 
     def patch(self, request):
         bp = getattr(request.user, "business_profile", None)
@@ -119,7 +153,9 @@ class MyBusinessView(APIView):
         ser = BusinessOwnerSerializer(bp, data=request.data, partial=True, context={"request": request})
         ser.is_valid(raise_exception=True)
         ser.save()
-        return Response(ser.data)
+        if bp.status == ProfileStatus.REJECTED:  # corrected after a rejection: ask again
+            submit_for_approval(bp, "business")
+        return Response(BusinessOwnerSerializer(bp, context={"request": request}).data)
 
 
 class MyBusinessImagesView(APIView):
@@ -132,7 +168,7 @@ class MyBusinessImagesView(APIView):
             return Response({"detail": "وصلت إلى الحد الأعلى لصور الأعمال."}, status=400)
         ser = ImageUploadSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
-        img = BusinessImage.objects.create(business=bp, image=ser.validated_data["image"])
+        img = BusinessImage.objects.create(business=bp, image=prepare_image(ser.validated_data["image"], watermark=True))
         return Response(ImageSerializer(img, context={"request": request}).data, status=201)
 
     def delete(self, request, image_id=None):
@@ -150,7 +186,7 @@ class MyBusinessLogoView(APIView):
         ser = ImageUploadSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         bp = request.user.business_profile
-        bp.logo = ser.validated_data["image"]
+        bp.logo = prepare_image(ser.validated_data["image"])
         bp.save(update_fields=["logo"])
         return Response(BusinessOwnerSerializer(bp, context={"request": request}).data)
 
@@ -194,8 +230,21 @@ class MyOfferViewSet(viewsets.ModelViewSet):
             return Response({"detail": f"الحد الأعلى {MAX_IMAGES} صور لكل عرض."}, status=400)
         ser = ImageUploadSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
-        img = OfferImage.objects.create(offer=offer, image=ser.validated_data["image"], sort_order=offer.images.count())
+        last = offer.images.order_by("-sort_order").values_list("sort_order", flat=True).first()
+        img = OfferImage.objects.create(
+            offer=offer, image=prepare_image(ser.validated_data["image"], watermark=True),
+            sort_order=0 if last is None else last + 1,
+        )
         return Response(ImageSerializer(img, context={"request": request}).data, status=201)
+
+    @action(detail=True, methods=["post"], url_path=r"images/(?P<image_id>\d+)/cover")
+    def cover_image(self, request, pk=None, image_id=None):
+        """Show this photo first (the one seen in search results)."""
+        offer = self.get_object()
+        img = get_object_or_404(OfferImage, pk=image_id, offer=offer)
+        for n, i in enumerate([img] + [i for i in offer.images.all() if i.pk != img.pk]):
+            OfferImage.objects.filter(pk=i.pk).update(sort_order=n)
+        return Response({"id": img.pk})
 
     @action(detail=True, methods=["delete"], url_path=r"images/(?P<image_id>\d+)")
     def delete_image(self, request, pk=None, image_id=None):
@@ -218,3 +267,39 @@ class MyOfferViewSet(viewsets.ModelViewSet):
     def movements(self, request, pk=None):
         offer = self.get_object()
         return Response(MovementSerializer(offer.movements.all()[:100], many=True).data)
+
+
+class SalePointViewSet(CatalogProtectionMixin, viewsets.ReadOnlyModelViewSet):
+    """Real places to see and pick up the products. Ended bazaars are not listed."""
+
+    serializer_class = SalePointSerializer
+    permission_classes = [permissions.AllowAny]
+
+    def get_queryset(self):
+        qs = SalePoint.objects.filter(business__status=ProfileStatus.ACTIVE).filter(
+            Q(ends_on__isnull=True) | Q(ends_on__gte=timezone.localdate())
+        ).select_related("business", "city", "area")
+        params = self.request.query_params
+        for param, field in (("city", "city_id"), ("business", "business_id"), ("category", "business__category_id")):
+            if params.get(param, "").isdigit():
+                qs = qs.filter(**{field: params[param]})
+        if params.get("kind") in SalePoint.Kind.values:
+            qs = qs.filter(kind=params["kind"])
+        return qs
+
+
+class MySalePointViewSet(viewsets.ModelViewSet):
+    serializer_class = SalePointSerializer
+    permission_classes = [HasBusinessProfile]
+    pagination_class = None
+    MAX_POINTS = 10
+
+    def get_queryset(self):
+        return SalePoint.objects.filter(business=self.request.user.business_profile).select_related(
+            "business", "city", "area"
+        )
+
+    def perform_create(self, serializer):
+        if self.get_queryset().count() >= self.MAX_POINTS:
+            raise ValidationError({"detail": f"الحد الأعلى {self.MAX_POINTS} نقاط بيع."})
+        serializer.save(business=self.request.user.business_profile)

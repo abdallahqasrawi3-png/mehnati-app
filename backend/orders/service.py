@@ -302,3 +302,81 @@ def set_delivery_terms(user, order, *, delivery_fee, delivery_payer, delivery_fe
         "sales_order" if is_sales else "purchase_order", order.pk,
     )
     return order
+
+
+# ------------------------------------------------------ sourced purchase order
+@transaction.atomic
+def create_sourced_purchase_order(buyer, request, offer, *, fulfillment, address_id=None):
+    """Purchase order from an accepted sourcing offer. Both sides already agreed on the price, so it starts
+    as accepted. The supplier brings the goods specially, so no stock is reserved."""
+    supplier = offer.supplier
+    if supplier.status != ProfileStatus.ACTIVE:
+        raise BusinessRuleError("هذا المورد غير متاح حاليًا.")
+    if fulfillment == Fulfillment.DELIVERY and not supplier.delivery_available:
+        raise BusinessRuleError("هذا المورد لا يوفر التوصيل.")
+    if fulfillment == Fulfillment.PICKUP and not supplier.pickup_available:
+        raise BusinessRuleError("هذا المورد لا يوفر الاستلام.")
+    total = (offer.unit_price * request.quantity).quantize(Decimal("0.01"))
+    origin = f" · المورد الأصلي: {offer.origin_name}" if offer.origin_name else ""
+    order = PurchaseOrder(
+        buyer=buyer, business=request.business, supplier=supplier, status=PurchaseOrder.Status.ACCEPTED,
+        subtotal=total, notes=f"من طلب التوريد «{request.title}»{origin}",
+    )
+    _apply_address(order, buyer, fulfillment, address_id)
+    if fulfillment == Fulfillment.DELIVERY and supplier.delivery_cost is not None:
+        order.delivery_fee = supplier.delivery_cost
+    order.save()
+    PurchaseOrderItem.objects.create(
+        order=order, title=request.title, unit=request.unit, unit_price=offer.unit_price,
+        quantity=request.quantity, line_total=total,
+    )
+    OrderStatusLog.objects.create(purchase_order=order, to_status=order.status, actor=buyer, note="اتفاق عبر طلب توريد")
+    notify(
+        supplier.owner, Notification.Kind.NEW_ORDER, f"قُبل عرضك · طلب شراء #{order.pk}",
+        f"وافق {request.business.name} على عرضك لـ «{request.title}».", "purchase_order", order.pk,
+    )
+    return order
+
+
+# -------------------------------------------------------------------- payment
+@transaction.atomic
+def record_payment(user, order):
+    """The buyer says «I paid», the seller confirms «I received the money». No money moves through the app."""
+    is_sales = isinstance(order, SalesOrder)
+    order = type(order).objects.select_for_update().get(pk=order.pk)
+    role = sales_role(user, order) if is_sales else purchase_role(user, order)
+    if role is None:
+        raise BusinessRuleError("لا تملك صلاحية على هذا الطلب.", "forbidden")
+    if order.status in ("pending", "rejected", "cancelled"):
+        raise BusinessRuleError("يُسجَّل الدفع بعد قبول الطلب.")
+    field = "buyer_paid_at" if role == BUYER else "seller_paid_at"
+    if getattr(order, field):
+        raise BusinessRuleError("سجّلت الدفع مسبقًا.")
+    setattr(order, field, timezone.now())
+    order.save(update_fields=[field, "updated_at"])
+    buyer, seller = (order.customer, order.business.owner) if is_sales else (order.buyer, order.supplier.owner)
+    notify(
+        seller if role == BUYER else buyer, Notification.Kind.ORDER_STATUS, f"الدفع للطلب #{order.pk}",
+        "سجّل المشتري أنه دفع. أكّد استلام المبلغ." if role == BUYER else "أكّد البائع استلام المبلغ.",
+        "sales_order" if is_sales else "purchase_order", order.pk,
+    )
+    return order
+
+
+# ----------------------------------------------------------------- discussion
+def post_message(user, order, text):
+    from .models import OrderMessage
+
+    is_sales = isinstance(order, SalesOrder)
+    role = sales_role(user, order) if is_sales else purchase_role(user, order)
+    if role is None:
+        raise BusinessRuleError("لا تملك صلاحية على هذا الطلب.", "forbidden")
+    message = OrderMessage.objects.create(
+        sender=user, text=text, **({"sales_order": order} if is_sales else {"purchase_order": order})
+    )
+    buyer, seller = (order.customer, order.business.owner) if is_sales else (order.buyer, order.supplier.owner)
+    notify(
+        seller if role == BUYER else buyer, Notification.Kind.MESSAGE, f"رسالة على الطلب #{order.pk}",
+        text[:200], "sales_order" if is_sales else "purchase_order", order.pk,
+    )
+    return message

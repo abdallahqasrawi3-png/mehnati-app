@@ -9,6 +9,9 @@ class Notification(models.Model):
         LOW_STOCK = "low_stock", "انخفاض المخزون"
         SHIPMENT = "shipment", "تحديث شحنة"
         REVIEW = "review", "تقييم جديد"
+        MESSAGE = "message", "رسالة على طلب"
+        APPROVAL = "approval", "طلب انضمام أو رخصة"
+        SOURCING = "sourcing", "طلب توريد"
         SYSTEM = "system", "إشعار"
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="notifications")

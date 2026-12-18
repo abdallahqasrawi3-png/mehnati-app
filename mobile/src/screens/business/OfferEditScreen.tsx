@@ -9,7 +9,7 @@ import { colors, dateTimeText, space } from '../../theme';
 import { Badge, Button, Card, Chips, ErrorView, Field, KV, Loading, Notice, Row, Screen, SectionTitle, Select, T, Thumb, Toggle } from '../../ui';
 
 const EMPTY = {
-  title: '', description: '', category: null as number | null, offer_type: 'ready', price: '', price_unit: 'للقطعة', unit_cost: '',
+  title: '', description: '', specifications: '', category: null as number | null, offer_type: 'ready', price: '', price_unit: 'للقطعة', unit_cost: '',
   preparation_days: '0', service_duration: '', is_available: true, low_stock_threshold: '0', initial_stock: '',
 };
 
@@ -100,7 +100,7 @@ export default function OfferEditScreen({ route, navigation }: any) {
       const o = await api(`/my/offers/${id}/`);
       setOffer(o);
       setForm({
-        title: o.title, description: o.description, category: o.category, offer_type: o.offer_type, price: o.price, price_unit: o.price_unit,
+        title: o.title, description: o.description, specifications: o.specifications ?? '', category: o.category, offer_type: o.offer_type, price: o.price, price_unit: o.price_unit,
         unit_cost: o.unit_cost ?? '', preparation_days: String(o.preparation_days), service_duration: o.service_duration,
         is_available: o.is_available, low_stock_threshold: String(o.low_stock_threshold), initial_stock: '',
       });
@@ -138,6 +138,14 @@ export default function OfferEditScreen({ route, navigation }: any) {
       toast(e instanceof ApiError ? e.message : 'تعذر الحذف', 'error');
     }
   };
+  const setCover = async (imgId: number) => {
+    try {
+      await api(`/my/offers/${id}/images/${imgId}/cover/`, { method: 'POST', body: {} });
+      load();
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : 'تعذر التغيير', 'error');
+    }
+  };
   const removeImage = async (imgId: number) => {
     if (!(await confirm('حذف الصورة؟'))) return;
     await api(`/my/offers/${id}/images/${imgId}/`, { method: 'DELETE' });
@@ -156,6 +164,7 @@ export default function OfferEditScreen({ route, navigation }: any) {
         <Field label="العنوان *" value={form.title} onChangeText={set('title')} />
         <Select label="التصنيف *" options={offerCategories.map((c) => ({ value: c.id, label: c.name }))} value={form.category} onChange={set('category')} />
         <Field label="الوصف" value={form.description} onChangeText={set('description')} multiline />
+        <Field label="المواصفات (تظهر في المقارنة)" value={form.specifications} onChangeText={set('specifications')} multiline placeholder="المقاس، الخامة، المكونات، الوزن…" />
         <Row>
           <View style={{ flex: 1 }}><Field label="السعر ₪ *" value={String(form.price)} onChangeText={set('price')} keyboardType="decimal-pad" /></View>
           <View style={{ flex: 1 }}><Field label="وحدة السعر" value={form.price_unit} onChangeText={set('price_unit')} placeholder="للقطعة، للكيلو، للجلسة" /></View>
@@ -179,16 +188,20 @@ export default function OfferEditScreen({ route, navigation }: any) {
           <SectionTitle title="الصور" />
           <Card>
             <ScrollView horizontal contentContainerStyle={{ gap: space.sm }}>
-              {offer.images.map((img: any) => (
+              {offer.images.map((img: any, i: number) => (
                 <View key={img.id}>
                   <Thumb uri={imageUrl(img.image)} size={100} />
                   <Pressable onPress={() => removeImage(img.id)} style={{ position: 'absolute', top: 4, left: 4, backgroundColor: '#fff', borderRadius: 12 }}>
                     <Ionicons name="close-circle" size={24} color={colors.danger} />
                   </Pressable>
+                  {i === 0 ? <T size={12} weight="semibold" center color={colors.primary}>الرئيسية</T> : (
+                    <Pressable onPress={() => setCover(img.id)} accessibilityRole="button"><T size={12} center color={colors.muted}>اجعلها الرئيسية</T></Pressable>
+                  )}
                 </View>
               ))}
             </ScrollView>
-            <ImageUploadButton path={`/my/offers/${offer.id}/images/`} onDone={load} />
+            <ImageUploadButton path={`/my/offers/${offer.id}/images/`} onDone={load} title="إضافة صور" max={Math.max(1, 8 - offer.images.length)} />
+            <T size={12} color={colors.muted}>حتى 8 صور: من الأمام والخلف والجانب وعن قرب. تُحفظ بعلامة «Mehnaty» لحمايتها من النسخ.</T>
           </Card>
           {offer.offer_type === 'ready' ? <StockPanel offer={offer} onChange={load} /> : null}
           <MarketingDraft offerId={offer.id} onUse={(t) => { set('description')(t); toast('وُضعت المسودة في الوصف. راجعها ثم اضغط حفظ.', 'info'); }} />

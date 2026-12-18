@@ -3,10 +3,11 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { api, ApiError } from '../../api/client';
 import { Material, Paged, SupplierCard } from '../../api/types';
+import { CompareBar, useCompare } from '../../compare';
 import { MaterialCard } from '../../components';
 import { useApi } from '../../hooks';
 import { UNITS, useRefData } from '../../refdata';
-import { colors, radius, space } from '../../theme';
+import { colors, space } from '../../theme';
 import { Button, Card, Chips, Empty, ErrorView, Field, Loading, Row, Screen, SectionTitle, Select, T, Toggle } from '../../ui';
 
 const ORDERING = [
@@ -17,16 +18,16 @@ const ORDERING = [
 
 export default function MaterialsScreen({ navigation, route }: any) {
   const { materialCategories, cities } = useRefData();
-  const [f, setF] = useState<any>({ q: '', category: route.params?.category ?? null, city: null, unit: null, max_price: '', max_delivery_days: '', min_available: '', delivery: false, ordering: 'newest' });
+  const [f, setF] = useState<any>({ q: '', category: Number(route.params?.category) || null, city: null, unit: null, max_price: '', max_delivery_days: '', min_available: '', delivery: false, ordering: 'newest' });
   const [show, setShow] = useState(false);
   const [items, setItems] = useState<Material[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [compare, setCompare] = useState<number[]>([]);
+  const comparing = useCompare().picked.materials.length > 0;
   const suppliers = useApi<Paged<SupplierCard>>('/suppliers/');
 
   useEffect(() => {
-    if (route.params?.category) setF((c: any) => ({ ...c, category: route.params.category }));
+    if (route.params && 'category' in route.params) setF((c: any) => ({ ...c, category: Number(route.params.category) || null }));
   }, [route.params]);
 
   useEffect(() => {
@@ -45,8 +46,10 @@ export default function MaterialsScreen({ navigation, route }: any) {
     return () => clearTimeout(t);
   }, [JSON.stringify(f)]);
 
-  const set = (k: string) => (v: any) => setF((c: any) => ({ ...c, [k]: v }));
-  const toggle = (id: number) => setCompare((c) => (c.includes(id) ? c.filter((x) => x !== id) : c.length >= 4 ? c : [...c, id]));
+  const set = (k: string) => (v: any) => {
+    if (k === 'category') navigation.setParams({ category: v }); // keeps the sidebar in step
+    setF((c: any) => ({ ...c, [k]: v }));
+  };
 
   return (
     <View style={{ flex: 1 }}>
@@ -82,26 +85,29 @@ export default function MaterialsScreen({ navigation, route }: any) {
               {suppliers.data.results.map((s) => (
                 <Card key={s.id} onPress={() => navigation.navigate('Supplier', { id: s.id })} style={{ width: 180, padding: space.md }}>
                   <T weight="bold" numberOfLines={1}>{s.name}</T>
+                  {s.supplier_type === 'intermediary' || s.supplier_type === 'both' ? <T size={12} weight="semibold" color={colors.gold}>وسيط مع المورّد الأصلي</T> : null}
                   <T size={12} color={colors.muted}>{s.city_name} · {s.delivery_available ? 'توصيل' : 'استلام'}</T>
                 </Card>
               ))}
             </ScrollView>
           </>
         ) : null}
+        <Card onPress={() => navigation.navigate('Sourcing', {})} style={{ backgroundColor: colors.goldSoft, borderColor: colors.gold }}>
+          <Row>
+            <Ionicons name="git-network-outline" size={24} color="#7A5A2B" />
+            <View style={{ flex: 1 }}>
+              <T weight="bold">ما لقيت المادة؟ اطلب توريدها</T>
+              <T size={13} color={colors.muted}>المورّد الوسيط يجيبها لك من المورّد الأصلي، وتقارن العروض.</T>
+            </View>
+          </Row>
+        </Card>
         <SectionTitle title="المواد الخام" />
         {error ? <ErrorView message={error} /> : loading ? <Loading /> : !items.length ? (
           <Empty icon="layers-outline" title="لا توجد مواد مطابقة" subtitle="غيّر كلمات البحث أو الفلاتر." />
-        ) : items.map((m) => <MaterialCard key={m.id} m={m} onToggleCompare={() => toggle(m.id)} inCompare={compare.includes(m.id)} />)}
+        ) : items.map((m) => <MaterialCard key={m.id} m={m} comparable />)}
+        {comparing ? <View style={{ height: 70 }} /> : null}
       </Screen>
-      {compare.length ? (
-        <View style={{ position: 'absolute', bottom: 12, left: 12, right: 12, alignItems: 'center' }}>
-          <View style={{ backgroundColor: colors.primaryDark, borderRadius: radius.lg, padding: space.sm, flexDirection: 'row', gap: space.sm, alignItems: 'center', maxWidth: 560, width: '100%' }}>
-            <T color="#fff" style={{ flex: 1 }} size={13}>اخترت {compare.length} للمقارنة</T>
-            <Button small variant="gold" title="قارن" disabled={compare.length < 2} onPress={() => navigation.navigate('Compare', { kind: 'materials', ids: compare })} />
-            <Button small variant="secondary" title="مسح" onPress={() => setCompare([])} />
-          </View>
-        </View>
-      ) : null}
+      <CompareBar kind="materials" />
     </View>
   );
 }

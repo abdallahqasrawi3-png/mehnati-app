@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { api, ApiError } from '../../api/client';
 import { Paged } from '../../api/types';
 import { BarList, StatTile } from '../../charts';
+import { CollaborationSection } from '../../collaboration';
 import { confirm, useToast } from '../../feedback';
 import { useApi } from '../../hooks';
 import { colors, dateText, money, space } from '../../theme';
@@ -99,6 +100,9 @@ export default function BusinessReportsScreen() {
             {summary ? <T>{summary.summary}</T> : <T size={13} color={colors.muted}>يلخص أرقامك الحقيقية (الأرقام محسوبة بالنظام وليس بالذكاء الاصطناعي).</T>}
             <Button small variant="gold" title={summary ? 'تحديث الملخص' : 'لخّص لي'} onPress={summarize} />
           </Card>
+
+          <CollaborationSection data={r.collaboration} title="التقارب والنقاش مع الزبائن" returning="زبائن عادوا وطلبوا مرة أخرى" />
+          {r.supplier_collaboration?.orders ? <CollaborationSection data={r.supplier_collaboration} title="التقارب والنقاش مع المورّدين" returning="مورّدون تتعامل معهم باستمرار" /> : null}
 
           <SectionTitle title="الإيرادات اليومية" />
           <Card>

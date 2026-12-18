@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Material, MaterialImage, SupplierProfile
+from .models import Material, MaterialImage, SourcingOffer, SourcingRequest, SupplierProfile
 
 
 @admin.register(SupplierProfile)
@@ -22,3 +22,16 @@ class MaterialAdmin(admin.ModelAdmin):
     search_fields = ["title", "supplier__name"]
     readonly_fields = ["stock_quantity", "reserved_quantity"]
     inlines = [MaterialImageInline]
+
+
+class SourcingOfferInline(admin.TabularInline):
+    model = SourcingOffer
+    extra = 0
+
+
+@admin.register(SourcingRequest)
+class SourcingRequestAdmin(admin.ModelAdmin):
+    list_display = ["title", "business", "quantity", "unit", "status", "created_at"]
+    list_filter = ["status"]
+    search_fields = ["title", "business__name"]
+    inlines = [SourcingOfferInline]

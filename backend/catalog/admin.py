@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import BusinessImage, BusinessProfile, Category, Offer, OfferImage
+from .models import BusinessImage, BusinessProfile, Category, Offer, OfferImage, SalePoint
 
 
 @admin.register(Category)
@@ -37,3 +37,10 @@ class OfferAdmin(admin.ModelAdmin):
     search_fields = ["title", "business__name"]
     readonly_fields = ["stock_quantity", "reserved_quantity"]
     inlines = [OfferImageInline]
+
+
+@admin.register(SalePoint)
+class SalePointAdmin(admin.ModelAdmin):
+    list_display = ["name", "kind", "business", "city", "starts_on", "ends_on"]
+    list_filter = ["kind", "city"]
+    search_fields = ["name", "business__name"]

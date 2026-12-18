@@ -60,6 +60,14 @@ To remove all demo data:
 backend\.venv\Scripts\python.exe backend\manage.py seed_demo --remove
 ```
 
+### More sample shops for comparing (optional)
+`seed_extra_demo` adds invented shops next to the existing ones: three sweets shops competing with «حلويات قرطوس», enough shops for a three-way comparison in every category, and one intermediary supplier. Names carry «[تجريبي]», the accounts end in `@extra.demo.mehnaty.test` and have no password, and no reviews or licences are invented. It also creates the category «حلويات» and moves the existing sweets into it, and gives the older demo products two more photos.
+```bash
+backend\.venv\Scripts\python.exe backend\manage.py seed_extra_demo
+backend\.venv\Scripts\python.exe backend\manage.py seed_extra_demo --remove
+```
+`--remove` deletes the sample shops only (the category and the extra photos stay), and stops without deleting anything if one of them has received an order.
+
 ## Create an administrator
 ```bash
 backend\.venv\Scripts\python.exe backend\manage.py createsuperuser
@@ -90,6 +98,7 @@ npx tsc --noEmit
 | `USE_LOCAL_DB=1` | Environment variable that forces the local database (for the tests) |
 | `ANTHROPIC_API_KEY`, `AI_MODEL` | Optional Claude assistant. Without a key, the built-in rule-based assistant is used. |
 | `SHIPPING_SIMULATOR_ENABLED` | Test-only fake carrier. Keep it `false`. |
+| `MEDIA_STORAGE` | Where uploaded photos are kept: `db` (default with `DATABASE_URL`, because hosts like Render erase their disk on every deploy) or `disk` (default locally). |
 | `MAX_IMAGE_UPLOAD_MB`, `CORS_ALLOWED_ORIGINS`, `JWT_*` | Uploads, allowed web origins, token lifetimes |
 
 The app reads `EXPO_PUBLIC_API_URL` (full URL) or `EXPO_PUBLIC_API_PORT` to find the API. `start.bat` sets the port automatically.

@@ -2,7 +2,7 @@ from rest_framework import serializers
 
 from core.validators import validate_image_file
 
-from .models import BusinessImage, BusinessProfile, Category, Offer, OfferImage
+from .models import BusinessImage, BusinessProfile, Category, Offer, OfferImage, SalePoint
 
 
 class CategorySerializer(serializers.ModelSerializer):
@@ -20,15 +20,54 @@ class ImageUploadSerializer(serializers.Serializer):
     image = serializers.ImageField(validators=[validate_image_file])
 
 
+def map_link(lat, lng):
+    return None if lat is None or lng is None else f"https://www.google.com/maps?q={lat},{lng}"
+
+
+class SalePointSerializer(serializers.ModelSerializer):
+    kind_display = serializers.CharField(source="get_kind_display", read_only=True)
+    city_name = serializers.CharField(source="city.name", read_only=True)
+    area_name = serializers.CharField(source="area.name", read_only=True, default=None)
+    business_name = serializers.CharField(source="business.name", read_only=True)
+    map_url = serializers.SerializerMethodField()
+    latitude = serializers.FloatField(required=False, allow_null=True, min_value=-90, max_value=90)
+    longitude = serializers.FloatField(required=False, allow_null=True, min_value=-180, max_value=180)
+
+    class Meta:
+        model = SalePoint
+        fields = [
+            "id", "business", "business_name", "name", "kind", "kind_display", "city", "city_name", "area", "area_name",
+            "address", "hours", "phone", "latitude", "longitude", "map_url", "starts_on", "ends_on",
+        ]
+        read_only_fields = ["business"]
+
+    def get_map_url(self, obj):
+        return map_link(obj.latitude, obj.longitude)
+
+    def validate(self, attrs):
+        def current(name):
+            return attrs[name] if name in attrs else getattr(self.instance, name, None)
+
+        area, city = current("area"), current("city")
+        if area and city and area.city_id != city.pk:
+            raise serializers.ValidationError({"area": "المنطقة لا تتبع المدينة المختارة."})
+        if (current("latitude") is None) != (current("longitude") is None):
+            raise serializers.ValidationError("حدد الموقع على الخريطة كاملًا أو احذفه.")
+        if current("starts_on") and current("ends_on") and current("ends_on") < current("starts_on"):
+            raise serializers.ValidationError({"ends_on": "تاريخ النهاية قبل تاريخ البداية."})
+        return attrs
+
+
 class BusinessCardSerializer(serializers.ModelSerializer):
     city_name = serializers.CharField(source="city.name", read_only=True)
     area_name = serializers.CharField(source="area.name", read_only=True, default=None)
+    is_licensed = serializers.BooleanField(read_only=True)
 
     class Meta:
         model = BusinessProfile
         fields = [
             "id", "name", "city_name", "area_name", "rating_avg", "rating_count",
-            "pickup_available", "delivery_available", "logo",
+            "pickup_available", "delivery_available", "logo", "is_licensed",
         ]
 
 
@@ -42,13 +81,15 @@ class BusinessPublicSerializer(serializers.ModelSerializer):
     public_phone = serializers.SerializerMethodField()
     public_whatsapp = serializers.SerializerMethodField()
     offers_count = serializers.SerializerMethodField()
+    is_licensed = serializers.BooleanField(read_only=True)
+    sale_points = SalePointSerializer(many=True, read_only=True)
 
     class Meta:
         model = BusinessProfile
         fields = [
             "id", "name", "description", "category", "city_name", "area_name", "public_phone", "public_whatsapp",
             "working_hours", "pickup_available", "delivery_available", "status", "rating_avg", "rating_count",
-            "logo", "work_images", "offers_count", "created_at",
+            "logo", "work_images", "offers_count", "is_licensed", "sale_points", "created_at",
         ]
 
     def get_public_phone(self, obj):
@@ -65,15 +106,17 @@ class BusinessOwnerSerializer(serializers.ModelSerializer):
     work_images = ImageSerializer(many=True, read_only=True)
     category_name = serializers.CharField(source="category.name", read_only=True)
     city_name = serializers.CharField(source="city.name", read_only=True)
+    is_licensed = serializers.BooleanField(read_only=True)
 
     class Meta:
         model = BusinessProfile
         fields = [
             "id", "name", "description", "category", "category_name", "city", "city_name", "area",
             "public_phone", "public_whatsapp", "contact_consent", "working_hours", "pickup_available",
-            "delivery_available", "status", "rating_avg", "rating_count", "logo", "work_images", "created_at",
+            "delivery_available", "status", "review_note", "is_licensed", "rating_avg", "rating_count", "logo",
+            "work_images", "created_at",
         ]
-        read_only_fields = ["status", "rating_avg", "rating_count", "logo", "created_at"]
+        read_only_fields = ["status", "review_note", "rating_avg", "rating_count", "logo", "created_at"]
 
     def validate_category(self, value):
         if value.kind != Category.Kind.OFFER or not value.is_active:
@@ -103,8 +146,8 @@ class OfferPublicSerializer(serializers.ModelSerializer):
     class Meta:
         model = Offer
         fields = [
-            "id", "title", "description", "category", "offer_type", "offer_type_display", "price", "price_unit",
-            "preparation_days", "service_duration", "is_available", "available_quantity", "is_orderable",
+            "id", "title", "description", "specifications", "category", "offer_type", "offer_type_display", "price",
+            "price_unit", "preparation_days", "service_duration", "is_available", "available_quantity", "is_orderable",
             "images", "business", "created_at",
         ]
 
@@ -119,7 +162,7 @@ class OfferOwnerSerializer(serializers.ModelSerializer):
     class Meta:
         model = Offer
         fields = [
-            "id", "title", "description", "category", "category_name", "offer_type", "offer_type_display",
+            "id", "title", "description", "specifications", "category", "category_name", "offer_type", "offer_type_display",
             "price", "price_unit", "unit_cost", "preparation_days", "service_duration", "is_available",
             "stock_quantity", "reserved_quantity", "available_quantity", "low_stock_threshold", "initial_stock",
             "images", "created_at", "updated_at",

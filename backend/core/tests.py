@@ -1,8 +1,7 @@
-from urllib.parse import parse_qs, urlsplit
-
-from django.test import SimpleTestCase, TestCase, override_settings
+from django.test import SimpleTestCase, TestCase
 
 from core.models import ContactMessage
+from notifications.models import Notification
 from core.testutils import World, client_for
 from mehnaty.settings import database_from_url
 
@@ -37,7 +36,6 @@ class DatabaseUrlTests(SimpleTestCase):
         self.assertIn("'mysql'", str(ctx.exception))
 
 
-@override_settings(ADMIN_WHATSAPP="972569228977")
 class ContactAdminTests(TestCase):
     def setUp(self):
         self.w = World()
@@ -46,24 +44,30 @@ class ContactAdminTests(TestCase):
         return {"name": "سارة", "phone": "0591234567", "kind": "order", "order_ref": "15",
                 "message": "الطلب وصل متأخرًا جدًا والمحل لا يرد.", **kw}
 
-    def test_visitor_can_report_and_gets_whatsapp_link(self):
-        r = client_for().post("/api/contact-admin/", self.body(), format="json")
+    def test_visitor_can_report_and_admins_are_told_in_the_app(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            r = client_for().post("/api/contact-admin/", self.body(), format="json")
         self.assertEqual(r.status_code, 201, r.content)
+        self.assertNotIn("whatsapp_url", r.data)
         msg = ContactMessage.objects.get(pk=r.data["id"])
         self.assertIsNone(msg.user)
-        url = urlsplit(r.data["whatsapp_url"])
-        self.assertEqual((url.netloc, url.path), ("wa.me", "/972569228977"))
-        text = parse_qs(url.query)["text"][0]
-        for part in (f"#{msg.pk}", "شكوى على طلب", "سارة", "0591234567", "رقم الطلب: 15", "متأخرًا"):
-            self.assertIn(part, text)
+        note = Notification.objects.get(user=self.w.admin)
+        self.assertEqual((note.ref_type, note.ref_id), ("complaint", msg.pk))
+        self.assertIn("شكوى على طلب", note.title)
 
-    def test_signed_in_user_is_linked_and_email_included(self):
+    def test_signed_in_user_sees_own_reports_and_the_answer(self):
         r = client_for(self.w.customer).post("/api/contact-admin/", self.body(phone="", order_ref=""), format="json")
         self.assertEqual(r.status_code, 201)
-        self.assertEqual(ContactMessage.objects.get(pk=r.data["id"]).user, self.w.customer)
-        text = parse_qs(urlsplit(r.data["whatsapp_url"]).query)["text"][0]
-        self.assertIn(self.w.customer.email, text)
-        self.assertNotIn("رقم الطلب", text)
+        mid = r.data["id"]
+        self.assertEqual(ContactMessage.objects.get(pk=mid).user, self.w.customer)
+        client_for().post("/api/contact-admin/", self.body(), format="json")  # someone else's
+        with self.captureOnCommitCallbacks(execute=True):
+            client_for(self.w.admin).post(f"/api/admin/contact-messages/{mid}/resolve/", {"note": "تواصلنا مع المحل"}, format="json")
+        mine = client_for(self.w.customer).get("/api/contact-admin/").data
+        self.assertEqual([(m["id"], m["status"], m["admin_note"]) for m in mine], [(mid, "resolved", "تواصلنا مع المحل")])
+        answer = Notification.objects.get(user=self.w.customer, ref_type="complaint")
+        self.assertEqual(answer.body, "تواصلنا مع المحل")
+        self.assertEqual(client_for().get("/api/contact-admin/").data, [])
 
     def test_validation(self):
         c = client_for()
@@ -81,3 +85,6 @@ class ContactAdminTests(TestCase):
         r = admin.post(f"/api/admin/contact-messages/{mid}/resolve/", {"note": "تم التواصل"}, format="json")
         self.assertEqual(r.data["status"], "resolved")
         self.assertEqual(admin.get("/api/admin/contact-messages/", {"status": "open"}).data["count"], 0)
+        ContactMessage.objects.create(name="س", kind="password", message="نسيت كلمة السر الخاصة بي")
+        self.assertEqual(admin.get("/api/admin/contact-messages/", {"kind": "complaints"}).data["count"], 1)
+        self.assertEqual(admin.get("/api/admin/contact-messages/", {"kind": "password"}).data["count"], 1)

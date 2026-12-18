@@ -1,11 +1,11 @@
 import React from 'react';
 import { Linking } from 'react-native';
 import { Material, Paged } from '../../api/types';
-import { MaterialCard } from '../../components';
+import { LicensedBadge, MaterialCard } from '../../components';
 import { useApi } from '../../hooks';
 import ReportAbuse from '../../ReportAbuse';
 import { colors, money } from '../../theme';
-import { Button, Card, Empty, ErrorView, KV, Loading, Screen, SectionTitle, T } from '../../ui';
+import { Badge, Button, Card, Empty, ErrorView, KV, Loading, Row, Screen, SectionTitle, T } from '../../ui';
 
 export default function SupplierScreen({ route }: any) {
   const id = route.params.id;
@@ -18,6 +18,10 @@ export default function SupplierScreen({ route }: any) {
     <Screen>
       <Card>
         <T weight="bold" size={20}>{x.name}</T>
+        <Row wrap gap={6}>
+          {x.supplier_type_display ? <Badge text={x.supplier_type_display} tone="gold" /> : null}
+          <LicensedBadge show={x.is_licensed} />
+        </Row>
         <T color={colors.muted}>{x.city_name}{x.area_name ? ` - ${x.area_name}` : ''}</T>
         {x.description ? <T>{x.description}</T> : null}
         <KV k="الاستلام" v={x.pickup_available ? 'متاح' : 'غير متاح'} />

@@ -1,15 +1,16 @@
 """Financial reports. All money is calculated here in code (Decimal), never by AI."""
+from collections import Counter
 from datetime import datetime, time, timedelta
 from decimal import Decimal
 
-from django.db.models import Count, DecimalField, ExpressionWrapper, F, Q, Sum
+from django.db.models import Count, DecimalField, ExpressionWrapper, F, Sum
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 
 from catalog.models import BusinessProfile, Offer
 from core.exceptions import BusinessRuleError
-from core.models import AbuseReport
-from orders.models import DeliveryPayer, PurchaseOrder, PurchaseOrderItem, SalesOrder, SalesOrderItem
+from core.models import AbuseReport, ContactMessage, License
+from orders.models import DeliveryPayer, OrderMessage, OrderStatusLog, PurchaseOrder, PurchaseOrderItem, SalesOrder, SalesOrderItem
 from suppliers.models import Material, SupplierProfile
 
 from .models import Expense
@@ -39,6 +40,48 @@ def period_range(period="month", date_from=None, date_to=None):
 
 def _money(v):
     return (v or ZERO).quantize(Decimal("0.01"))
+
+
+def collaboration(orders, *, me, kind, other):
+    """The human side of the report: how close the two parties are and what they are discussing.
+
+    orders: the orders of the period - me: the user reading the report - other(order): the other party's name."""
+    orders = list(orders)
+    ids = [o.pk for o in orders]
+    key = "sales_order" if kind == "sales" else "purchase_order"
+    decided = [o for o in orders if o.status != "pending"]
+    agreed = [o for o in decided if o.status not in ("rejected", "cancelled")]
+    finished = [o for o in orders if o.status in ("completed", "received")]
+    both_paid = [o for o in finished if o.buyer_paid_at and o.seller_paid_at]
+
+    first_answer = {}
+    for log in OrderStatusLog.objects.filter(**{f"{key}__in": ids}, to_status__in=["accepted", "rejected"]).order_by("id"):
+        first_answer.setdefault(getattr(log, f"{key}_id"), log.created_at)
+    waits = [(first_answer[o.pk] - o.created_at).total_seconds() / 60 for o in orders if o.pk in first_answer]
+
+    parties = Counter(other(o) for o in orders)
+    threads = {}
+    for m in OrderMessage.objects.filter(**{f"{key}__in": ids}).select_related("sender").order_by("id"):
+        threads.setdefault(getattr(m, f"{key}_id"), []).append(m)
+    by_id = {o.pk: o for o in orders}
+    discussions = [
+        {
+            "kind": kind, "order": pk, "other": other(by_id[pk]), "status_display": by_id[pk].get_status_display(),
+            "messages": len(msgs), "last_text": msgs[-1].text, "last_at": msgs[-1].created_at,
+            "waiting_for_me": msgs[-1].sender_id != me.pk,
+        }
+        for pk, msgs in threads.items()
+    ]
+    discussions.sort(key=lambda d: (not d["waiting_for_me"], -d["last_at"].timestamp()))
+    return {
+        "orders": len(orders),
+        "agreement_rate": round(100 * len(agreed) / len(decided)) if decided else None,
+        "average_reply_minutes": round(sum(waits) / len(waits)) if waits else None,
+        "payment_confirmed_by_both": {"orders": len(both_paid), "of": len(finished)},
+        "returning_parties": [{"name": n, "orders": c} for n, c in parties.most_common(5) if c > 1],
+        "unanswered_discussions": sum(d["waiting_for_me"] for d in discussions),
+        "discussions": discussions[:20],
+    }
 
 
 def business_report(business: BusinessProfile, period="month", date_from=None, date_to=None):
@@ -109,6 +152,14 @@ def business_report(business: BusinessProfile, period="month", date_from=None, d
         "daily": [{"date": d["day"], "orders": d["orders"], "revenue": _money(d["revenue"])} for d in daily],
         "raw_material_purchases": {"received_orders": purchases.count(), "total": purchases_total},
         "open_orders": SalesOrder.objects.filter(business=business, status__in=open_statuses).count(),
+        "collaboration": collaboration(
+            SalesOrder.objects.filter(business=business, created_at__gte=start, created_at__lt=end).select_related("customer"),
+            me=business.owner, kind="sales", other=lambda o: o.customer.full_name,
+        ),
+        "supplier_collaboration": collaboration(
+            PurchaseOrder.objects.filter(business=business, created_at__gte=start, created_at__lt=end).select_related("supplier"),
+            me=business.owner, kind="purchase", other=lambda o: o.supplier.name,
+        ),
         "low_stock_items": low_stock,
         "formula": "صافي الربح التشغيلي التقديري = إيرادات الطلبات المكتملة − تكلفة المنتجات/الخدمات المباعة − المصاريف المباشرة المسجلة (ومنها التوصيل على حساب المشروع)",
         "notes": notes,
@@ -146,6 +197,10 @@ def supplier_report(supplier: SupplierProfile, period="month", date_from=None, d
             "total": _money(shipped_waiting.aggregate(s=Sum("subtotal"))["s"]),
         },
         "open_orders": PurchaseOrder.objects.filter(supplier=supplier, status__in=open_statuses).count(),
+        "collaboration": collaboration(
+            PurchaseOrder.objects.filter(supplier=supplier, created_at__gte=start, created_at__lt=end).select_related("business"),
+            me=supplier.owner, kind="purchase", other=lambda o: o.business.name,
+        ),
         "low_stock_items": low_stock,
         "notes": ["تقارير المورد منفصلة تمامًا عن مبيعات أصحاب المشاريع.", "تُحسب المبيعات المكتملة عند تأكيد المشتري للاستلام."],
     }
@@ -171,6 +226,11 @@ def admin_indicators():
             SalesOrder.objects.filter(status=SalesOrder.Status.COMPLETED).aggregate(s=Sum("subtotal"))["s"]
         ),
         "open_abuse_reports": AbuseReport.objects.filter(status=AbuseReport.Status.OPEN).count(),
+        "open_complaints": ContactMessage.objects.filter(status=ContactMessage.Status.OPEN)
+        .exclude(kind=ContactMessage.Kind.PASSWORD).count(),
+        "pending_profiles": BusinessProfile.objects.filter(status="pending").count()
+        + SupplierProfile.objects.filter(status="pending").count(),
+        "pending_licenses": License.objects.filter(status=License.Status.PENDING).count(),
         "suspended_profiles": BusinessProfile.objects.filter(status="suspended").count()
         + SupplierProfile.objects.filter(status="suspended").count(),
     }

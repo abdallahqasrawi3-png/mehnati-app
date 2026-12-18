@@ -3,9 +3,11 @@ import { Pressable, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { api, ApiError } from '../../api/client';
 import { Offer, Paged } from '../../api/types';
+import { CompareBar, useCompare } from '../../compare';
 import { OfferCard } from '../../components';
 import { OFFER_TYPES, useRefData } from '../../refdata';
-import { colors, radius, space } from '../../theme';
+import { useAfterRating } from '../../sheets';
+import { colors } from '../../theme';
 import { Button, Card, Chips, Empty, ErrorView, Field, Loading, Row, Screen, Select, T, Toggle } from '../../ui';
 
 const ORDERING = [
@@ -25,7 +27,7 @@ const EMPTY: Filters = { q: '', category: null, city: null, area: null, min_pric
 
 export default function SearchScreen({ navigation, route }: any) {
   const { offerCategories, cities } = useRefData();
-  const [f, setF] = useState<Filters>({ ...EMPTY, q: route.params?.q ?? '', category: route.params?.category ?? null });
+  const [f, setF] = useState<Filters>({ ...EMPTY, q: route.params?.q ?? '', category: Number(route.params?.category) || null });
   const [showFilters, setShowFilters] = useState(false);
   const [items, setItems] = useState<Offer[]>([]);
   const [count, setCount] = useState(0);
@@ -33,12 +35,12 @@ export default function SearchScreen({ navigation, route }: any) {
   const [hasNext, setHasNext] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [compare, setCompare] = useState<number[]>([]);
+  const comparing = useCompare().picked.offers.length > 0;
 
   // Apply params when navigated to from Home/categories
   useEffect(() => {
     if (route.params) {
-      setF((cur) => ({ ...cur, q: route.params.q ?? cur.q, category: route.params.category ?? (route.params.q !== undefined ? null : cur.category) }));
+      setF((cur) => ({ ...cur, q: route.params.q ?? cur.q, category: Number(route.params.category) || (route.params.q !== undefined ? null : cur.category) }));
     }
   }, [route.params]);
 
@@ -66,10 +68,14 @@ export default function SearchScreen({ navigation, route }: any) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [JSON.stringify(f)]);
 
-  const set = (k: keyof Filters) => (v: any) => setF((cur) => ({ ...cur, [k]: v, ...(k === 'city' ? { area: null } : {}) }));
+  useAfterRating(() => run(1));
+
+  const set = (k: keyof Filters) => (v: any) => {
+    if (k === 'category') navigation.setParams({ category: v, q: f.q }); // keeps the sidebar in step
+    setF((cur) => ({ ...cur, [k]: v, ...(k === 'city' ? { area: null } : {}) }));
+  };
   const city = cities.find((c) => c.id === f.city);
   const activeCount = [f.category, f.city, f.min_price, f.max_price, f.min_rating, f.max_prep_days, f.offer_type, f.available || null, f.delivery || null].filter(Boolean).length;
-  const toggleCompare = (id: number) => setCompare((c) => (c.includes(id) ? c.filter((x) => x !== id) : c.length >= 4 ? c : [...c, id]));
 
   return (
     <View style={{ flex: 1 }}>
@@ -105,7 +111,7 @@ export default function SearchScreen({ navigation, route }: any) {
             <Chips allowNone options={[3, 4, 4.5].map((r) => ({ value: r, label: `${r}★ فأعلى` }))} value={f.min_rating} onChange={set('min_rating')} />
             <Toggle label="المتاح الآن فقط" value={f.available} onChange={set('available')} />
             <Toggle label="يوفر التوصيل" value={f.delivery} onChange={set('delivery')} />
-            <Button title="مسح الفلاتر" variant="ghost" small onPress={() => setF({ ...EMPTY, q: f.q })} />
+            <Button title="مسح الفلاتر" variant="ghost" small onPress={() => { navigation.setParams({ category: null, q: f.q }); setF({ ...EMPTY, q: f.q }); }} />
           </Card>
         ) : null}
         <Chips options={ORDERING} value={f.ordering} onChange={(v) => set('ordering')(v ?? 'newest')} />
@@ -114,19 +120,12 @@ export default function SearchScreen({ navigation, route }: any) {
         {loading && page === 1 ? <Loading text="جارٍ البحث…" /> : !error && !items.length ? (
           <Empty icon="search-outline" title="لا توجد نتائج" subtitle="جرّب كلمات أخرى أو خفّف الفلاتر، أو استخدم المساعد الذكي." />
         ) : (
-          items.map((o) => <OfferCard key={o.id} offer={o} onToggleCompare={() => toggleCompare(o.id)} inCompare={compare.includes(o.id)} />)
+          items.map((o) => <OfferCard key={o.id} offer={o} comparable />)
         )}
         {hasNext ? <Button title="عرض المزيد" variant="outline" loading={loading} onPress={() => run(page + 1)} /> : null}
+        {comparing ? <View style={{ height: 70 }} /> : null}
       </Screen>
-      {compare.length ? (
-        <View style={{ position: 'absolute', bottom: 12, left: 12, right: 12, alignItems: 'center' }}>
-          <View style={{ backgroundColor: colors.primaryDark, borderRadius: radius.lg, padding: space.sm, flexDirection: 'row', gap: space.sm, alignItems: 'center', maxWidth: 560, width: '100%' }}>
-            <T color="#fff" style={{ flex: 1 }} size={13}>اخترت {compare.length} للمقارنة (حتى 4)</T>
-            <Button small variant="gold" title="قارن" disabled={compare.length < 2} onPress={() => navigation.navigate('Compare', { kind: 'offers', ids: compare })} />
-            <Button small variant="secondary" title="مسح" onPress={() => setCompare([])} />
-          </View>
-        </View>
-      ) : null}
+      <CompareBar kind="offers" />
     </View>
   );
 }

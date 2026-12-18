@@ -1,6 +1,7 @@
 import React from 'react';
 import { View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useAuth } from '../../auth';
 import { api } from '../../api/client';
 import { Paged } from '../../api/types';
 import { useApi } from '../../hooks';
@@ -8,9 +9,11 @@ import { colors, dateTimeText } from '../../theme';
 import { Button, Card, Empty, ErrorView, Loading, Row, Screen, T } from '../../ui';
 
 type N = { id: number; kind: string; title: string; body: string; ref_type: string; ref_id: number | null; is_read: boolean; created_at: string };
-const ICONS: Record<string, any> = { new_order: 'receipt-outline', order_status: 'swap-horizontal-outline', low_stock: 'warning-outline', shipment: 'car-outline', review: 'star-outline' };
+const ICONS: Record<string, any> = { new_order: 'receipt-outline', order_status: 'swap-horizontal-outline', low_stock: 'warning-outline', shipment: 'car-outline', review: 'star-outline',
+  message: 'chatbubble-ellipses-outline', approval: 'shield-checkmark-outline', sourcing: 'git-network-outline' };
 
 export default function NotificationsScreen({ navigation }: any) {
+  const { me } = useAuth();
   const { data, error, loading, reload } = useApi<Paged<N>>('/notifications/');
   const open = async (n: N) => {
     if (!n.is_read) api(`/notifications/${n.id}/read/`, { method: 'POST' }).catch(() => {});
@@ -19,6 +22,11 @@ export default function NotificationsScreen({ navigation }: any) {
     else if (n.ref_type === 'shipment') navigation.navigate('Shipment', { id: n.ref_id });
     else if (n.ref_type === 'offer') navigation.navigate('OfferEdit', { id: n.ref_id });
     else if (n.ref_type === 'material') navigation.navigate('MaterialEdit', { id: n.ref_id });
+    else if (n.ref_type === 'complaint') navigation.navigate(me?.is_staff && n.title.startsWith('بلاغ جديد') ? 'Admin' : 'ContactAdmin', { tab: 'complaints' });
+    else if (n.ref_type === 'admin_requests') navigation.navigate('Admin', { tab: n.title.includes('رخصة') ? 'licenses' : 'requests' });
+    else if (n.ref_type === 'business_profile') navigation.navigate('BusinessEdit');
+    else if (n.ref_type === 'supplier_profile') navigation.navigate('SupplierEdit');
+    else if (n.ref_type === 'sourcing') navigation.navigate('Sourcing', { role: n.title.startsWith('طلب توريد') ? 'supplier' : 'business' });
     reload();
   };
   return (

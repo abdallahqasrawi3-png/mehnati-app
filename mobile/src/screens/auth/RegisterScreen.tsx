@@ -32,7 +32,7 @@ export default function RegisterScreen({ navigation }: any) {
 
   return (
     <Screen style={{ maxWidth: 520 }}>
-      <Notice text="كل حساب يمكنه الشراء كعميل. بعد التسجيل يمكنك أيضًا إنشاء ملف مشروع منزلي أو ملف مورد من صفحة «حسابي»." />
+      <Notice text="كل حساب يمكنه الشراء كعميل. بعد التسجيل نسألك عن دورك: زبون، صاحب عمل، أو مورّد، ونفتح لك الواجهة المناسبة." />
       <Card>
         <Field label="الاسم الكامل" value={form.full_name} onChangeText={set('full_name')} autoComplete="name" />
         <Field label="البريد الإلكتروني" value={form.email} onChangeText={set('email')} autoCapitalize="none" keyboardType="email-address" autoComplete="email" />

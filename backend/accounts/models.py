@@ -16,6 +16,12 @@ class MehnatyUserManager(UserManager):
         return super().create_superuser(username, email, password, **extra)
 
 
+class ActiveRole(models.TextChoices):
+    CUSTOMER = "customer", "زبون"
+    BUSINESS = "business", "صاحب عمل"
+    SUPPLIER = "supplier", "مورّد"
+
+
 class User(AbstractUser):
     """One account may be a customer, a home-business owner and a supplier at once.
 
@@ -28,6 +34,10 @@ class User(AbstractUser):
     full_name = models.CharField("الاسم الكامل", max_length=120)
     phone = models.CharField("رقم الهاتف (خاص)", max_length=30, blank=True)
     city = models.ForeignKey("core.City", null=True, blank=True, on_delete=models.SET_NULL, verbose_name="المدينة")
+    active_role = models.CharField(
+        "واجهة المستخدم", max_length=12, choices=ActiveRole.choices, blank=True, default="", db_default="",
+        help_text="جواب المستخدم على سؤال «شو دورك؟». يحدد الواجهة التي تفتح له ولا يمنح أي صلاحية.",
+    )
 
     objects = MehnatyUserManager()
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Image, ImageBackground, Pressable, RefreshControl, ScrollView, useWindowDimensions, View } from 'react-native';
+import { Image, ImageBackground, Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Paged } from '../../api/types';
@@ -7,8 +7,12 @@ import { useAuth } from '../../auth';
 import { Brand } from '../../brand';
 import { confirm } from '../../feedback';
 import { useApi } from '../../hooks';
+import { useLayout } from '../../layout';
+import { RoleOptions, ROLES, useChooseRole } from '../../role';
+import { MenuButton } from '../../sidebar';
 import { colors, radius, shadow, space } from '../../theme';
 import { Badge, Button, Loading, Notice, Row, T } from '../../ui';
+import { ApprovalNotice, TasksList } from '../../workspace';
 
 const OPEN_SALES = 'pending,accepted,preparing,ready,in_transit,delivery_failed';
 const OPEN_PURCHASE = 'pending,accepted,preparing,shipped';
@@ -85,7 +89,9 @@ function CreateCard({ icon, title, text, action, onPress }: { icon: keyof typeof
 export default function AccountScreen({ navigation }: any) {
   const { me, logout, ready } = useAuth();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width } = useLayout();
+  const chooseRole = useChooseRole();
+  const [changingRole, setChangingRole] = React.useState(false);
   const contentW = Math.min(width, 980) - space.lg * 2;
   // 6 on wide screens fits the business section (6 tiles) in one row; 3 on phones.
   const cols = contentW >= 740 ? 6 : contentW >= 500 ? 4 : 3;
@@ -93,11 +99,15 @@ export default function AccountScreen({ navigation }: any) {
 
   const hasBiz = !!me?.business_profile_id;
   const hasSup = !!me?.supplier_profile_id;
+  // Older servers do not send the status: their profiles are all approved.
+  const bizActive = hasBiz && (me?.business_status ?? 'active') === 'active';
+  const supActive = hasSup && (me?.supplier_status ?? 'active') === 'active';
   const unread = useApi<{ count: number }>(me ? '/notifications/unread_count/' : null);
   const myOpen = useApi<Paged<unknown>>(me ? '/sales-orders/' : null, { role: 'customer', status: OPEN_SALES });
   const bizOpen = useApi<Paged<unknown>>(hasBiz ? '/sales-orders/' : null, { role: 'business', status: OPEN_SALES });
   const supOpen = useApi<Paged<unknown>>(hasSup ? '/purchase-orders/' : null, { role: 'supplier', status: OPEN_PURCHASE });
   const low = useApi<{ offers: unknown[]; materials: unknown[] }>(hasBiz || hasSup ? '/inventory/low-stock/' : null);
+  const indicators = useApi<{ pending_profiles?: number; pending_licenses?: number }>(me?.is_staff ? '/reports/admin/' : null);
   const go = (name: string, params?: object) => () => navigation.navigate(name, params);
   const tile = (p: TileProps) => <Tile key={p.title} width={tileW} {...p} />;
 
@@ -145,7 +155,7 @@ export default function AccountScreen({ navigation }: any) {
           {hero(
             <>
               <Row style={{ justifyContent: 'space-between' }}>
-                <Brand light />
+                <Row gap={4}><MenuButton /><Brand light /></Row>
                 <Pressable onPress={go('Notifications')} accessibilityLabel="الإشعارات" hitSlop={10}>
                   <Ionicons name="notifications-outline" size={26} color="#fff" />
                   {unread.data?.count ? (
@@ -164,8 +174,8 @@ export default function AccountScreen({ navigation }: any) {
                   <T size={13} color={colors.goldSoft} numberOfLines={1}>{me.email}</T>
                   <Row wrap gap={6} style={{ marginTop: 4 }}>
                     <Badge text="عميل" tone="gold" />
-                    {hasBiz ? <Badge text="صاحب مشروع" tone="gold" /> : null}
-                    {hasSup ? <Badge text="مورد" tone="gold" /> : null}
+                    {hasBiz ? <Badge text={bizActive ? 'صاحب عمل' : 'صاحب عمل (بانتظار الموافقة)'} tone={bizActive ? 'gold' : 'warning'} /> : null}
+                    {hasSup ? <Badge text={supActive ? 'مورّد' : 'مورّد (بانتظار الموافقة)'} tone={supActive ? 'gold' : 'warning'} /> : null}
                     {me.is_staff ? <Badge text="مدير المنصة" tone="gold" /> : null}
                     {isDemo ? <Badge text="حساب تجريبي" tone="warning" /> : null}
                   </Row>
@@ -183,6 +193,16 @@ export default function AccountScreen({ navigation }: any) {
               {hasBiz || hasSup ? <Stat label="مخزون منخفض" icon="warning-outline" value={lowCount} warn onPress={go(hasBiz ? 'MyOffers' : 'MyMaterials')} /> : null}
             </View>
 
+            {me.active_role !== undefined ? (
+              <View style={{ gap: space.sm }}>
+                <Row style={{ justifyContent: 'space-between' }}>
+                  <T weight="semibold">واجهتي: {ROLES.find((r) => r.value === me.active_role)?.label ?? 'زبون'}</T>
+                  <Button small variant="ghost" icon="swap-horizontal-outline" title={changingRole ? 'إغلاق' : 'تغيير'} onPress={() => setChangingRole(!changingRole)} />
+                </Row>
+                {changingRole ? <RoleOptions value={me.active_role} onChoose={async (r) => { setChangingRole(false); await chooseRole(r); }} /> : null}
+              </View>
+            ) : null}
+            <TasksList max={3} />
             {lowCount ? <Notice tone="warning" text={`لديك ${lowCount} عنصرًا وصل مخزونه إلى حد التنبيه.`} /> : null}
 
             <Section title="حسابي كعميل">
@@ -194,14 +214,23 @@ export default function AccountScreen({ navigation }: any) {
               {tile({ icon: 'chatbubbles-outline', title: 'تواصل مع الإدارة للإبلاغ', onPress: go('ContactAdmin'), tone: 'gold' })}
             </Section>
 
-            <Section title="مشروعي المنزلي" subtitle={hasBiz ? 'منتجاتك وطلبات عملائك ومبيعاتك' : undefined}>
-              {hasBiz ? (
+            <Section title="مشروعي المنزلي" subtitle={bizActive ? 'منتجاتك وطلبات عملائك ومبيعاتك' : undefined}>
+              {hasBiz && !bizActive ? (
+                <>
+                  <ApprovalNotice status={me.business_status} />
+                  {tile({ icon: 'storefront-outline', title: 'ملف العمل', onPress: go('BusinessEdit') })}
+                  {tile({ icon: 'ribbon-outline', title: 'الرخصة', onPress: go('License', { role: 'business' }), tone: 'gold' })}
+                </>
+              ) : hasBiz ? (
                 <>
                   {tile({ icon: 'storefront-outline', title: 'ملف المشروع', onPress: go('BusinessEdit') })}
                   {tile({ icon: 'pricetags-outline', title: 'منتجاتي والمخزون', onPress: go('MyOffers'), badge: low.data?.offers.length })}
                   {tile({ icon: 'file-tray-full-outline', title: 'طلبات العملاء', onPress: go('Orders', { kind: 'sales', role: 'business' }), badge: bizOpen.data?.count })}
                   {tile({ icon: 'cart-outline', title: 'مشتريات المواد', onPress: go('Orders', { kind: 'purchase', role: 'buyer' }) })}
-                  {tile({ icon: 'stats-chart-outline', title: 'التقارير المالية', onPress: go('BusinessReports'), tone: 'gold' })}
+                  {tile({ icon: 'git-network-outline', title: 'طلبات التوريد', onPress: go('Sourcing', { role: 'business' }) })}
+                  {tile({ icon: 'location-outline', title: 'نقاط البيع', onPress: go('MySalePoints') })}
+                  {tile({ icon: 'ribbon-outline', title: 'الرخصة', onPress: go('License', { role: 'business' }) })}
+                  {tile({ icon: 'stats-chart-outline', title: 'التقارير والنقاشات', onPress: go('BusinessReports'), tone: 'gold' })}
                   {tile({ icon: 'eye-outline', title: 'صفحتي العامة', onPress: go('Business', { id: me.business_profile_id }) })}
                 </>
               ) : (
@@ -210,16 +239,24 @@ export default function AccountScreen({ navigation }: any) {
               )}
             </Section>
 
-            <Section title="المورد" subtitle={hasSup ? 'موادك الخام وطلبات الشراء' : undefined}>
-              {hasSup ? (
+            <Section title="المورد" subtitle={supActive ? 'موادك الخام وطلبات الشراء' : undefined}>
+              {hasSup && !supActive ? (
+                <>
+                  <ApprovalNotice status={me.supplier_status} supplier />
+                  {tile({ icon: 'business-outline', title: 'ملف المورّد', onPress: go('SupplierEdit') })}
+                  {tile({ icon: 'ribbon-outline', title: 'الرخصة', onPress: go('License', { role: 'supplier' }), tone: 'gold' })}
+                </>
+              ) : hasSup ? (
                 <>
                   {tile({ icon: 'business-outline', title: 'ملف المورد', onPress: go('SupplierEdit') })}
                   {tile({ icon: 'layers-outline', title: 'موادي والمخزون', onPress: go('MyMaterials'), badge: low.data?.materials.length })}
                   {tile({ icon: 'file-tray-full-outline', title: 'طلبات الشراء الواردة', onPress: go('Orders', { kind: 'purchase', role: 'supplier' }), badge: supOpen.data?.count })}
-                  {tile({ icon: 'stats-chart-outline', title: 'تقارير المورد', onPress: go('SupplierReports'), tone: 'gold' })}
+                  {tile({ icon: 'git-network-outline', title: 'طلبات التوريد', onPress: go('Sourcing', { role: 'supplier' }) })}
+                  {tile({ icon: 'ribbon-outline', title: 'الرخصة', onPress: go('License', { role: 'supplier' }) })}
+                  {tile({ icon: 'stats-chart-outline', title: 'التقارير والنقاشات', onPress: go('SupplierReports'), tone: 'gold' })}
                 </>
               ) : (
-                <CreateCard icon="business-outline" title="تبيع مواد خام أو مستلزمات؟" action="سجّل كمورد"
+                <CreateCard icon="business-outline" title="تبيع مواد خام أو تربط المورّد الأصلي بأصحاب الأعمال؟" action="سجّل كمورد"
                   text="أقمشة، خيوط، أدوات، مكونات… اعرضها لأصحاب المشاريع المنزلية." onPress={go('SupplierEdit')} />
               )}
             </Section>
@@ -227,6 +264,8 @@ export default function AccountScreen({ navigation }: any) {
             {me.is_staff ? (
               <Section title="الإدارة">
                 {tile({ icon: 'shield-checkmark-outline', title: 'لوحة مدير المنصة', onPress: go('Admin'), tone: 'gold' })}
+                {tile({ icon: 'people-outline', title: 'طلبات الانضمام', onPress: go('Admin', { tab: 'requests' }), badge: indicators.data?.pending_profiles })}
+                {tile({ icon: 'ribbon-outline', title: 'فحص الرخص', onPress: go('Admin', { tab: 'licenses' }), badge: indicators.data?.pending_licenses })}
               </Section>
             ) : null}
 

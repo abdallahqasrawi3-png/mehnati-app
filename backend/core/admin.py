@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import AbuseReport, Area, AuditLog, City, ContactMessage
+from .models import AbuseReport, Area, AuditLog, City, ContactMessage, License
 
 
 class AreaInline(admin.TabularInline):
@@ -44,3 +44,19 @@ class ContactMessageAdmin(admin.ModelAdmin):
     list_filter = ["status", "kind"]
     search_fields = ["name", "phone", "message", "order_ref"]
     readonly_fields = ["user", "name", "phone", "kind", "order_ref", "message", "created_at"]
+
+
+@admin.register(License)
+class LicenseAdmin(admin.ModelAdmin):
+    """Read-only: decisions are made in the app's admin dashboard, which notifies the owner."""
+
+    list_display = ["number", "user", "role", "issuer", "expires_on", "status"]
+    list_filter = ["status", "role"]
+    search_fields = ["number", "user__email"]
+    exclude = ["image"]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False

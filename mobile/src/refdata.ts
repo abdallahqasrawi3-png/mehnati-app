@@ -55,7 +55,7 @@ export const UNITS = [
 
 export const CATEGORY_ICONS: Record<string, string> = {
   'تطريز': 'flower-outline', 'خياطة': 'cut-outline', 'رسم': 'color-palette-outline', 'أعمال يدوية': 'hand-left-outline',
-  'هدايا': 'gift-outline', 'مأكولات منزلية': 'restaurant-outline', 'تجميل': 'sparkles-outline', 'أقمشة': 'layers-outline',
+  'هدايا': 'gift-outline', 'حلويات': 'ice-cream-outline', 'مأكولات منزلية': 'restaurant-outline', 'تجميل': 'sparkles-outline', 'أقمشة': 'layers-outline',
   'خيوط': 'git-branch-outline', 'أدوات خياطة وتطريز': 'construct-outline', 'مكونات طعام': 'nutrition-outline',
   'مستلزمات تغليف': 'cube-outline',
 };

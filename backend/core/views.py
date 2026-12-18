@@ -1,6 +1,5 @@
-from urllib.parse import quote
-
 from django.conf import settings
+from django.db.models import Count, Q
 from django.utils import timezone
 from rest_framework import mixins, permissions, serializers, viewsets
 from rest_framework.decorators import action
@@ -13,6 +12,10 @@ from catalog.models import BusinessProfile, Offer
 from reviews.models import Review, refresh_business_rating
 from suppliers.models import Material, SupplierProfile
 
+from notifications.models import Notification
+from notifications.service import notify
+
+from .approvals import decide_profile, notify_admins
 from .audit import audit
 from .models import AbuseReport, ContactMessage
 from .permissions import IsPlatformAdmin
@@ -118,7 +121,7 @@ class AdminAbuseReportViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
 
 
 class AdminProfileStatusViewSet(viewsets.ViewSet):
-    """Suspend / reactivate business and supplier profiles."""
+    """Approve or reject join requests, and suspend / reactivate business and supplier profiles."""
 
     permission_classes = [IsPlatformAdmin]
 
@@ -129,23 +132,67 @@ class AdminProfileStatusViewSet(viewsets.ViewSet):
         if obj is None:
             raise ValidationError({"detail": "غير موجود."})
         new = request.data.get("status")
-        if new not in ("active", "suspended"):
-            raise ValidationError({"status": "active أو suspended"})
-        obj.status = new
-        obj.save(update_fields=["status"])
-        audit(request.user, f"set_{kind}_status", obj, status=new, reason=request.data.get("reason", ""))
+        reason = str(request.data.get("reason", "")).strip()
+        if new not in ("active", "suspended", "rejected"):
+            raise ValidationError({"status": "active أو rejected أو suspended"})
+        if new == "rejected" and not reason:
+            raise ValidationError({"detail": "اكتب سبب الرفض ليعرف صاحب الطلب ما المطلوب تعديله."})
+        decide_profile(obj, kind, new, reason, request.user)
         return Response({"id": obj.pk, "name": obj.name, "status": obj.status})
 
     @action(detail=False, methods=["get"], url_path="profiles")
     def profiles(self, request):
-        data = [
-            {"kind": "business", "id": b.pk, "name": b.name, "owner": b.owner.email, "status": b.status}
-            for b in BusinessProfile.objects.select_related("owner").order_by("-created_at")[:200]
-        ] + [
-            {"kind": "supplier", "id": s.pk, "name": s.name, "owner": s.owner.email, "status": s.status}
-            for s in SupplierProfile.objects.select_related("owner").order_by("-created_at")[:200]
-        ]
+        wanted = request.query_params.get("status")
+        data = []
+        for kind, model in (("business", BusinessProfile), ("supplier", SupplierProfile)):
+            qs = model.objects.select_related("owner", "city").order_by("-created_at")
+            if wanted:
+                qs = qs.filter(status=wanted)
+            for p in qs[:200]:
+                data.append({
+                    "kind": kind, "id": p.pk, "name": p.name, "owner": p.owner.email, "owner_name": p.owner.full_name,
+                    "phone": p.owner.phone, "city": p.city.name, "description": p.description, "status": p.status,
+                    "status_display": p.get_status_display(), "review_note": p.review_note, "is_licensed": p.is_licensed,
+                    "role_detail": p.category.name if kind == "business" else p.get_supplier_type_display(),
+                    "created_at": p.created_at,
+                })
         return Response(data)
+
+
+class AdminProductsView(APIView):
+    """The full product database (offers and raw materials) with owner, stock and state. Administrators only."""
+
+    permission_classes = [IsPlatformAdmin]
+    LIMIT = 100
+
+    def get(self, request):
+        q = request.query_params.get("q", "").strip()
+        offers = Offer.objects.filter(is_deleted=False).select_related("business__owner", "category")
+        materials = Material.objects.filter(is_deleted=False).select_related("supplier__owner", "category")
+        if q:
+            offers = offers.filter(Q(title__icontains=q) | Q(business__name__icontains=q) | Q(category__name__icontains=q))
+            materials = materials.filter(Q(title__icontains=q) | Q(supplier__name__icontains=q) | Q(category__name__icontains=q))
+        offers = offers.annotate(photos=Count("images")).order_by("-id")
+        materials = materials.annotate(photos=Count("images")).order_by("-id")
+        rows = [
+            {"kind": kind, "id": x.pk, "title": x.title, "category": x.category.name, "price": x.price,
+             "shop": shop.name, "owner": shop.owner.email, "stock": x.stock_quantity, "photos": x.photos,
+             "is_available": x.is_available, "updated_at": x.updated_at}
+            for kind, qs, attr in (("offer", offers, "business"), ("material", materials, "supplier"))
+            for x in qs[: self.LIMIT] for shop in [getattr(x, attr)]
+        ]
+        return Response({"offers_count": offers.count(), "materials_count": materials.count(), "results": rows})
+
+    def post(self, request):
+        """Stop or resume selling one product: {kind, id, is_available}."""
+        model = {"offer": Offer, "material": Material}.get(request.data.get("kind"))
+        obj = model.objects.filter(pk=request.data.get("id"), is_deleted=False).first() if model else None
+        if obj is None:
+            raise ValidationError({"detail": "المنتج غير موجود."})
+        obj.is_available = bool(request.data.get("is_available"))
+        obj.save(update_fields=["is_available", "updated_at"])
+        audit(request.user, "set_product_available", obj, is_available=obj.is_available)
+        return Response({"id": obj.pk, "is_available": obj.is_available})
 
 
 # ---------------------------------------------------------------- contact the administrator
@@ -175,41 +222,34 @@ class ContactMessageSerializer(serializers.ModelSerializer):
         return value
 
 
-def whatsapp_text(msg):
-    lines = [
-        "📢 بلاغ جديد من تطبيق مهنتي",
-        f"رقم البلاغ: #{msg.pk}",
-        f"النوع: {msg.get_kind_display()}",
-        f"الاسم: {msg.name}",
-    ]
-    if msg.phone:
-        lines.append(f"الهاتف: {msg.phone}")
-    if msg.user_id:
-        lines.append(f"البريد: {msg.user.email}")
-    if msg.order_ref:
-        lines.append(f"رقم الطلب: {msg.order_ref}")
-    lines += ["", "التفاصيل:", msg.message]
-    return "\n".join(lines)
-
-
 class ContactAdminView(APIView):
-    """Anyone (visitor or signed-in user) can send a report to the administrator.
-    The report is saved, and the response carries a WhatsApp link with the details pre-filled."""
+    """Anyone (visitor or signed-in user) can send a report or complaint to the administrator.
+    It is saved and the administrators are notified inside the app; they answer from «البلاغات (الشكاوي)».
+    GET: the signed-in user's own reports with the administrator's answer."""
 
     permission_classes = [permissions.AllowAny]
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "contact"
+
+    def get_throttles(self):
+        return super().get_throttles() if self.request.method == "POST" else []
+
+    def get(self, request):
+        if not request.user.is_authenticated:
+            return Response([])
+        mine = ContactMessage.objects.filter(user=request.user).exclude(kind=ContactMessage.Kind.PASSWORD)[:30]
+        return Response(ContactMessageSerializer(mine, many=True).data)
 
     def post(self, request):
         ser = ContactMessageSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         user = request.user if request.user.is_authenticated else None
         msg = ser.save(user=user)
-        return Response({
-            "id": msg.pk,
-            "detail": f"تم استلام بلاغك رقم #{msg.pk}.",
-            "whatsapp_url": f"https://wa.me/{settings.ADMIN_WHATSAPP}?text={quote(whatsapp_text(msg))}",
-        }, status=201)
+        notify_admins(
+            f"بلاغ جديد #{msg.pk}: {msg.get_kind_display()}", f"{msg.name}: {msg.message[:150]}",
+            Notification.Kind.SYSTEM, "complaint", msg.pk,
+        )
+        return Response({"id": msg.pk, "detail": f"وصل بلاغك رقم #{msg.pk} إلى الإدارة."}, status=201)
 
 
 class AdminContactMessageViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
@@ -219,6 +259,11 @@ class AdminContactMessageViewSet(mixins.ListModelMixin, viewsets.GenericViewSet)
     def get_queryset(self):
         qs = ContactMessage.objects.select_related("user")
         st = self.request.query_params.get("status")
+        kind = self.request.query_params.get("kind")
+        if kind == "complaints":  # everything except «forgot password» requests
+            qs = qs.exclude(kind=ContactMessage.Kind.PASSWORD)
+        elif kind:
+            qs = qs.filter(kind=kind)
         return qs.filter(status=st) if st else qs
 
     @action(detail=True, methods=["post"])
@@ -229,4 +274,7 @@ class AdminContactMessageViewSet(mixins.ListModelMixin, viewsets.GenericViewSet)
         msg.resolved_at = timezone.now()
         msg.save(update_fields=["status", "admin_note", "resolved_at"])
         audit(request.user, "resolve_contact_message", msg)
+        if msg.user_id and msg.kind != ContactMessage.Kind.PASSWORD:
+            notify(msg.user, Notification.Kind.SYSTEM, f"ردّت الإدارة على بلاغك #{msg.pk}",
+                   msg.admin_note or "تمت معالجة بلاغك.", "complaint", msg.pk)
         return Response(ContactMessageSerializer(msg).data)

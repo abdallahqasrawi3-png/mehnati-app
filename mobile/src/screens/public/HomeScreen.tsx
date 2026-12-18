@@ -1,19 +1,22 @@
 import React, { useState } from 'react';
-import { Image, ImageBackground, Pressable, ScrollView, TextInput, useWindowDimensions, View } from 'react-native';
+import { Image, ImageBackground, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../auth';
 import { OfferCard } from '../../components';
 import { useApi } from '../../hooks';
+import { useLayout } from '../../layout';
 import { imageUrl } from '../../api/client';
 import { BusinessCard, Offer, Paged } from '../../api/types';
 import { CATEGORY_ICONS, useRefData } from '../../refdata';
+import { MenuButton } from '../../sidebar';
 import { colors, fonts, radius, shadow, space } from '../../theme';
 import { Card, Empty, ErrorView, Loading, Row, SectionTitle, Stars, T, TEXT_ALIGN, Thumb } from '../../ui';
+import { Workspace } from '../../workspace';
 
 export default function HomeScreen({ navigation }: any) {
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width } = useLayout();
   const wide = width >= 760;
   const { me } = useAuth();
   const [q, setQ] = useState('');
@@ -30,11 +33,12 @@ export default function HomeScreen({ navigation }: any) {
         <View style={{ backgroundColor: 'rgba(20,63,43,0.55)', padding: space.lg, paddingBottom: space.xl }}>
           <View style={{ width: '100%', maxWidth: 980, alignSelf: 'center', gap: space.md }}>
             <Row style={{ justifyContent: 'space-between' }}>
-              <Row>
+              <Row style={{ flex: 1 }}>
+                <MenuButton />
                 <Image source={require('../../../assets/icon.png')} style={{ width: 44, height: 44, borderRadius: 22, borderWidth: 2, borderColor: colors.gold }} />
-                <View>
+                <View style={{ flex: 1 }}>
                   <T weight="bold" size={22} color="#fff">مهنتي</T>
-                  <T size={12} color={colors.goldSoft}>منصة تمكين المشاريع المنزلية</T>
+                  <T size={12} color={colors.goldSoft} numberOfLines={2}>منصة تمكين المشاريع المنزلية</T>
                 </View>
               </Row>
               {me ? (
@@ -85,6 +89,7 @@ export default function HomeScreen({ navigation }: any) {
       </ImageBackground>
 
       <View style={{ width: '100%', maxWidth: 980, alignSelf: 'center', padding: space.lg, gap: space.md }}>
+        {me ? <Workspace key={`${me.id}${me.active_role}`} me={me} /> : null}
         <SectionTitle title="التصنيفات" action={<Pressable onPress={() => navigation.navigate('Categories')}><T color={colors.primary} weight="semibold" size={13}>عرض الكل</T></Pressable>} />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }}>
           {offerCategories.map((c) => (
@@ -106,6 +111,17 @@ export default function HomeScreen({ navigation }: any) {
               <T size={13} color={colors.goldSoft}>قارن أسعار الأقمشة والخيوط والمستلزمات حسب الوحدة والحد الأدنى والتوصيل.</T>
             </View>
             <Ionicons name="chevron-back" size={20} color="#fff" />
+          </Row>
+        </Card>
+
+        <Card onPress={() => navigation.navigate('SalePoints')}>
+          <Row>
+            <Ionicons name="storefront-outline" size={28} color={colors.primary} />
+            <View style={{ flex: 1 }}>
+              <T weight="bold">نقاط البيع والبازارات</T>
+              <T size={13} color={colors.muted}>شوف المنتجات على أرض الواقع، واحكِ مع أصحابها وجهًا لوجه.</T>
+            </View>
+            <Ionicons name="chevron-back" size={20} color={colors.primary} />
           </Row>
         </Card>
 
@@ -138,7 +154,7 @@ export default function HomeScreen({ navigation }: any) {
             <Ionicons name="chatbubbles-outline" size={26} color="#7A5A2B" />
             <View style={{ flex: 1 }}>
               <T weight="bold">واجهت مشكلة أو محتوى مخالفًا؟</T>
-              <T size={13} color={colors.muted}>تواصل مع الإدارة للإبلاغ، ويصل بلاغك إلى واتساب الإدارة.</T>
+              <T size={13} color={colors.muted}>أرسل بلاغ أو شكوى، وبتتابعها الإدارة من داخل التطبيق ويوصلك ردّها.</T>
             </View>
             <Ionicons name="chevron-back" size={20} color="#7A5A2B" />
           </Row>

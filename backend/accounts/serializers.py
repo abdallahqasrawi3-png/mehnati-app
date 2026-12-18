@@ -52,12 +52,15 @@ class MeSerializer(serializers.ModelSerializer):
     city_name = serializers.CharField(source="city.name", read_only=True, default=None)
     business_profile_id = serializers.SerializerMethodField()
     supplier_profile_id = serializers.SerializerMethodField()
+    business_status = serializers.CharField(source="business_profile.status", read_only=True, default=None)
+    supplier_status = serializers.CharField(source="supplier_profile.status", read_only=True, default=None)
 
     class Meta:
         model = User
         fields = [
             "id", "email", "full_name", "phone", "city", "city_name", "roles", "is_staff",
-            "business_profile_id", "supplier_profile_id", "date_joined",
+            "business_profile_id", "supplier_profile_id", "business_status", "supplier_status", "active_role",
+            "date_joined",
         ]
         read_only_fields = ["id", "email", "roles", "is_staff", "date_joined"]
 

@@ -7,8 +7,13 @@ import { useFonts, Cairo_400Regular, Cairo_600SemiBold, Cairo_700Bold } from '@e
 import * as SplashScreen from 'expo-splash-screen';
 import { AuthProvider } from './src/auth';
 import { CartProvider } from './src/cart';
+import { CompareProvider } from './src/compare';
 import { ToastProvider } from './src/feedback';
+import { navRef } from './src/nav';
 import RootNavigator from './src/navigation';
+import { RoleGate } from './src/role';
+import { SheetsProvider } from './src/sheets';
+import { SidebarLayout } from './src/sidebar';
 import { colors } from './src/theme';
 import { Loading } from './src/ui';
 
@@ -41,6 +46,7 @@ const linking = {
       Order: 'order/:kind/:id', Shipments: 'shipments', Shipment: 'shipment/:id', BusinessEdit: 'my/business',
       MyOffers: 'my/offers', OfferEdit: 'my/offer/:id?', BusinessReports: 'my/reports', SupplierEdit: 'my/supplier',
       MyMaterials: 'my/materials', MaterialEdit: 'my/material/:id?', SupplierReports: 'my/supplier-reports', Admin: 'admin',
+      SalePoints: 'sale-points', MySalePoints: 'my/sale-points', License: 'my/license/:role?', Sourcing: 'sourcing/:role?',
     },
   },
 };
@@ -67,12 +73,19 @@ export default function App() {
       <ToastProvider>
         <AuthProvider>
           <CartProvider>
-            <NavigationContainer theme={theme} linking={linking as any} documentTitle={{
+            <NavigationContainer ref={navRef} theme={theme} linking={linking as any} documentTitle={{
               // Site name first: «مهنتي · حسابي»; home shows the tagline.
               formatter: (o) => (!o?.title || o.title === 'الرئيسية' ? 'مهنتي · منصة تمكين المشاريع المنزلية' : `مهنتي · ${o.title}`),
             }}>
               <StatusBar style="light" />
-              <RootNavigator />
+              <CompareProvider>
+                <SheetsProvider>
+                  <SidebarLayout>
+                    <RootNavigator />
+                  </SidebarLayout>
+                  <RoleGate />
+                </SheetsProvider>
+              </CompareProvider>
             </NavigationContainer>
           </CartProvider>
         </AuthProvider>

@@ -29,6 +29,24 @@ Legend: ✅ built and verified · 🟡 built, not fully verified (reason given) 
 - ✅ Inventory movement history and low-stock alerts (notification + list). Tests
 - ✅ Delivery terms: fee, payer, estimated/final. Tests
 
+## Adjustments of December 2026
+Tests = `backend/core/test_adjustments.py`. Web UI = clicked through on a local test database, desktop and phone width, 2026-12-14.
+- ✅ Rating, rating a completed order and seeing competitors from the search results. Tests + web UI
+- ✅ Several photos per product (up to 8), gallery, choosing the main photo. Tests + web UI
+- ✅ Product database for the administrator; owner contact data hidden from visitors, watermark on uploaded photos, location data removed from photos, page limit for anonymous visitors. Tests + web UI. Anything shown on a public page can still be photographed or copied by hand.
+- ✅ Side menu with all categories (always visible on wide screens, a drawer on phones). Web UI
+- ✅ One-step order from any product card. Web UI
+- ✅ Order steps for seller and buyer, "required from you now", payment record (no online payment), receipt, rating. Tests + web UI
+- ✅ Supplier as intermediary: sourcing request → offer naming the original supplier → purchase order. Tests + web UI
+- ✅ Licence upload, review and approval inside the platform; the image is private. Tests + web UI
+- ✅ Three-way comparison: price, rating, specifications, delivery. Tests + web UI
+- ✅ Real places: shops, home pickup, bazaars and exhibitions. Tests + web UI
+- ✅ Discussion on every order, and collaboration figures and discussions inside the reports. Tests + web UI
+- ✅ Administrator approves or rejects business and supplier requests. Tests + web UI (approval)
+- ✅ Role question after login. Tests + web UI
+- ✅ Reports and complaints stay inside the app (no WhatsApp hand-off): administrators are notified, answer from «البلاغات (الشكاوي)» in the admin dashboard, and the sender gets the answer as a notification and in «بلاغاتي». Tests + web UI
+- 🟡 All of this on a phone with Expo Go: not tried on a real device.
+
 ## Delivery
 - ✅ Manual shipments linked to the correct order; sender-only updates; recipient view; event history. Tests
 - ✅ No duplicate shipments on retry; carrier failure handled (`pending_carrier` + retry). Tests (simulator, test-only)

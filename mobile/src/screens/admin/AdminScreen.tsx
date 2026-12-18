@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Linking, Platform, Share, View } from 'react-native';
 import { api, ApiError, SERVER_URL } from '../../api/client';
 import { Paged } from '../../api/types';
@@ -7,6 +7,7 @@ import { confirm, useToast } from '../../feedback';
 import { useApi } from '../../hooks';
 import { colors, dateText, money, space } from '../../theme';
 import { Badge, Button, Card, Chips, Empty, ErrorView, Field, KV, Loading, Notice, Row, Screen, SectionTitle, T } from '../../ui';
+import { JoinRequests, Licenses, ProductsDatabase } from './Approvals';
 
 const SALES_LABELS: Record<string, string> = {
   pending: 'بانتظار القبول', accepted: 'مقبول', preparing: 'قيد التجهيز', ready: 'جاهز', in_transit: 'في الطريق',
@@ -25,7 +26,10 @@ function Indicators() {
         <StatTile count label="الموردون" value={d.suppliers} />
         <StatTile count label="العروض / المواد" value={`${d.offers} / ${d.materials}` as any} />
         <StatTile label="قيمة المبيعات المكتملة" value={d.completed_sales_value} />
-        <StatTile count label="بلاغات مفتوحة" value={d.open_abuse_reports} />
+        {d.pending_profiles !== undefined ? <StatTile count label="طلبات انضمام بانتظارك" value={d.pending_profiles} emphasis={d.pending_profiles > 0} /> : null}
+        {d.pending_licenses !== undefined ? <StatTile count label="رخص قيد الفحص" value={d.pending_licenses} emphasis={d.pending_licenses > 0} /> : null}
+        {d.open_complaints !== undefined ? <StatTile count label="شكاوى جديدة" value={d.open_complaints} emphasis={d.open_complaints > 0} /> : null}
+        <StatTile count label="بلاغات على المحتوى" value={d.open_abuse_reports} />
       </View>
       <Card>
         <T weight="bold">طلبات البيع حسب الحالة</T>
@@ -85,47 +89,77 @@ function useResetLink() {
   return { create, panel };
 }
 
-function ContactMessages() {
+/** One complaint: read it, reach the sender if needed, answer and close it (the sender is notified). */
+function ComplaintCard({ m, onDone, resetLink }: { m: any; onDone: () => void; resetLink: ReturnType<typeof useResetLink> }) {
   const toast = useToast();
-  const resetLink = useResetLink();
-  const [status, setStatus] = useState('open');
-  const { data, error, loading, reload } = useApi<Paged<any>>('/admin/contact-messages/', { status });
-  const resolve = async (id: number) => {
-    if (!(await confirm('تعليم الرسالة كمعالجة؟'))) return;
+  const [reply, setReply] = useState('');
+  const resolve = async () => {
     try {
-      await api(`/admin/contact-messages/${id}/resolve/`, { method: 'POST', body: {} });
-      toast('تم تحديث الرسالة.');
-      reload();
+      await api(`/admin/contact-messages/${m.id}/resolve/`, { method: 'POST', body: { note: reply.trim() } });
+      toast(m.user ? 'تم الحفظ، ووصل ردّك لصاحب البلاغ.' : 'تم تعليم البلاغ كمعالج.');
+      onDone();
     } catch (e) {
       toast(e instanceof ApiError ? e.message : 'تعذر التحديث', 'error');
     }
   };
   return (
+    <Card style={m.status === 'open' ? { borderColor: colors.gold, borderWidth: 1.5 } : null}>
+      <Row style={{ justifyContent: 'space-between' }}>
+        <T weight="bold" style={{ flex: 1 }}>#{m.id} · {m.kind_display}</T>
+        <Badge text={m.status_display} tone={m.status === 'open' ? 'warning' : 'success'} />
+      </Row>
+      <T>{m.message}</T>
+      <T size={12} color={colors.muted}>
+        {m.name}{m.email && m.email !== m.name ? ` · ${m.email}` : ''}{m.phone ? ` · ${m.phone}` : ''}{m.order_ref ? ` · طلب #${m.order_ref}` : ''} · {dateText(m.created_at)}
+      </T>
+      {!m.user && m.kind !== 'password' ? <T size={12} color={colors.muted}>من زائر بدون حساب: لا يصله ردّ داخل التطبيق{m.phone ? '، تواصل معه على رقمه.' : '.'}</T> : null}
+      {m.kind === 'password' && !m.user ? <Notice tone="warning" text="لا يوجد حساب فعّال بهذا البريد." /> : null}
+      {m.admin_note ? <KV k="ردّ الإدارة" v={m.admin_note} /> : null}
+      {m.status === 'open' && m.kind !== 'password' ? (
+        <Field value={reply} onChangeText={setReply} multiline placeholder={m.user ? 'ردّك على صاحب البلاغ (يصله إشعار)' : 'ملاحظة داخلية (اختياري)'} />
+      ) : null}
+      <Row wrap>
+        {m.kind === 'password' && m.user && m.status === 'open' ? (
+          <Button small icon="key-outline" title="إنشاء رابط استعادة" onPress={() => resetLink.create(m.user)} />
+        ) : null}
+        {m.phone ? <Button small variant="outline" icon="call-outline" title="اتصال" onPress={() => Linking.openURL(`tel:${m.phone}`)} /> : null}
+        {m.status === 'open' ? <Button small title={reply.trim() ? 'إرسال الرد وإغلاق البلاغ' : 'تمت المعالجة'} icon="checkmark-done-outline" onPress={resolve} /> : null}
+      </Row>
+    </Card>
+  );
+}
+
+function ContactMessages({ kind }: { kind: 'complaints' | 'password' }) {
+  const resetLink = useResetLink();
+  const [status, setStatus] = useState('open');
+  const { data, error, loading, reload } = useApi<Paged<any>>('/admin/contact-messages/', { status, kind });
+  return (
     <>
       <Chips options={[{ value: 'open', label: 'جديدة' }, { value: 'resolved', label: 'معالجة' }]} value={status} onChange={(v) => v && setStatus(v)} />
       {resetLink.panel}
       {loading && !data ? <Loading /> : error ? <ErrorView message={error} onRetry={reload} /> : !data?.results.length ? (
-        <Empty icon="chatbubbles-outline" title="لا توجد رسائل" />
-      ) : data.results.map((m) => (
-        <Card key={m.id}>
-          <Row style={{ justifyContent: 'space-between' }}>
-            <T weight="bold">#{m.id} · {m.kind_display}</T>
-            <Badge text={m.status_display} tone={m.status === 'open' ? 'warning' : 'success'} />
-          </Row>
-          <T>{m.message}</T>
-          <T size={12} color={colors.muted}>
-            {m.name}{m.phone ? ` · ${m.phone}` : ''}{m.email && m.email !== m.name ? ` · ${m.email}` : ''}{m.order_ref ? ` · طلب #${m.order_ref}` : ''} · {dateText(m.created_at)}
-          </T>
-          {m.kind === 'password' && !m.user ? <Notice tone="warning" text="لا يوجد حساب فعّال بهذا البريد." /> : null}
-          <Row wrap>
-            {m.kind === 'password' && m.user && m.status === 'open' ? (
-              <Button small icon="key-outline" title="إنشاء رابط استعادة" onPress={() => resetLink.create(m.user)} />
-            ) : null}
-            {m.phone ? <Button small variant="outline" icon="logo-whatsapp" title="مراسلة المُبلِّغ" onPress={() => Linking.openURL(wa(m.phone))} /> : null}
-            {m.status === 'open' ? <Button small title="تمت المعالجة" icon="checkmark-done-outline" onPress={() => resolve(m.id)} /> : null}
-          </Row>
-        </Card>
-      ))}
+        <Empty icon="chatbubbles-outline" title={kind === 'password' ? 'لا توجد طلبات' : status === 'open' ? 'لا توجد شكاوى جديدة' : 'لا توجد شكاوى'} />
+      ) : data.results.map((m) => <ComplaintCard key={m.id} m={m} onDone={reload} resetLink={resetLink} />)}
+    </>
+  );
+}
+
+/** «البلاغات (الشكاوي)»: everything people report to the administrator, in one place. */
+function Complaints() {
+  const [part, setPart] = useState('complaints');
+  return (
+    <>
+      <Notice text="البلاغات والشكاوى توصلك هون من داخل التطبيق، وبيوصلك إشعار مع كل بلاغ جديد. ردّك بيوصل لصاحب البلاغ كإشعار." />
+      <Chips
+        options={[
+          { value: 'complaints', label: 'شكاوى المستخدمين' },
+          { value: 'content', label: 'بلاغات على المحتوى' },
+          { value: 'password', label: 'استعادة كلمة المرور' },
+        ]}
+        value={part}
+        onChange={(v) => v && setPart(v)}
+      />
+      {part === 'content' ? <Reports /> : <ContactMessages key={part} kind={part as 'complaints' | 'password'} />}
     </>
   );
 }
@@ -217,7 +251,7 @@ function Users() {
               <T weight="semibold">{p.name}</T>
               <T size={12} color={colors.muted}>{p.kind === 'business' ? 'مشروع منزلي' : 'مورد'} · {p.owner}</T>
             </View>
-            <Badge text={p.status === 'active' ? 'فعّال' : 'موقوف'} tone={p.status === 'active' ? 'success' : 'danger'} />
+            <Badge text={p.status_display ?? (p.status === 'active' ? 'فعّال' : 'موقوف')} tone={p.status === 'active' ? 'success' : p.status === 'pending' ? 'warning' : 'danger'} />
             <Button small variant="outline" title={p.status === 'active' ? 'إيقاف' : 'تفعيل'} onPress={() => setProfile(p)} />
           </Row>
         </Card>
@@ -226,12 +260,28 @@ function Users() {
   );
 }
 
-export default function AdminScreen() {
-  const [tab, setTab] = useState('indicators');
+const TABS = [
+  { value: 'indicators', label: 'المؤشرات', view: Indicators },
+  { value: 'requests', label: 'طلبات الانضمام', view: JoinRequests },
+  { value: 'licenses', label: 'الرخص', view: Licenses },
+  { value: 'products', label: 'قاعدة المنتجات', view: ProductsDatabase },
+  { value: 'complaints', label: 'البلاغات (الشكاوي)', view: Complaints },
+  { value: 'users', label: 'الحسابات', view: Users },
+];
+
+const OLD_TABS: Record<string, string> = { reports: 'complaints', contact: 'complaints' };
+
+export default function AdminScreen({ route }: any) {
+  const [tab, setTab] = useState<string>('indicators');
+  const wanted = OLD_TABS[route.params?.tab] ?? route.params?.tab;
+  useEffect(() => {
+    if (wanted) setTab(wanted);
+  }, [wanted]);
+  const View = (TABS.find((t) => t.value === tab) ?? TABS[0]).view;
   return (
     <Screen>
-      <Chips options={[{ value: 'indicators', label: 'المؤشرات' }, { value: 'reports', label: 'البلاغات' }, { value: 'contact', label: 'رسائل التواصل' }, { value: 'users', label: 'الحسابات' }]} value={tab} onChange={(v) => v && setTab(v)} />
-      {tab === 'indicators' ? <Indicators /> : tab === 'reports' ? <Reports /> : tab === 'contact' ? <ContactMessages /> : <Users />}
+      <Chips options={TABS} value={tab} onChange={(v) => v && setTab(v)} />
+      <View />
       <Notice text="لإدارة التصنيفات والمدن وشركات التوصيل وسجل العمليات الإدارية استخدم لوحة Django الإدارية." />
       <Button variant="outline" icon="open-outline" title="فتح لوحة الإدارة (Django)" onPress={() => Linking.openURL(`${SERVER_URL}/admin/`)} />
     </Screen>

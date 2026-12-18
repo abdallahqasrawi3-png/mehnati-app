@@ -57,6 +57,7 @@ MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",  # serves /static (admin CSS/JS) in production
     "corsheaders.middleware.CorsMiddleware",
+    "core.protection.ApiHeadersMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.locale.LocaleMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -167,8 +168,14 @@ STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_URL = "/media/"
 MEDIA_ROOT = Path(os.getenv("MEDIA_ROOT", BASE_DIR / "media"))
+# Uploaded photos: "db" keeps them in the database (permanent even when the hosting disk is wiped),
+# "disk" in MEDIA_ROOT. With a cloud database the default is "db".
+MEDIA_STORAGE = os.getenv("MEDIA_STORAGE") or ("db" if os.getenv("DATABASE_URL", "").strip() else "disk")
 STORAGES = {
-    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "default": {
+        "BACKEND": "core.storage.DatabaseStorage" if MEDIA_STORAGE == "db"
+        else "django.core.files.storage.FileSystemStorage"
+    },
     # Compressed, cache-busted static files served by WhiteNoise (run collectstatic on deploy).
     "staticfiles": {
         "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage" if DEBUG
@@ -177,7 +184,7 @@ STORAGES = {
 }
 # Hosting without a separate file server (e.g. Render): let Django serve uploaded images.
 # Note: such disks are often temporary; use persistent storage for real deployments.
-SERVE_MEDIA = DEBUG or env_bool("SERVE_MEDIA", False)
+SERVE_MEDIA = DEBUG or MEDIA_STORAGE == "db" or env_bool("SERVE_MEDIA", False)
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
@@ -202,6 +209,8 @@ REST_FRAMEWORK = {
         "anon": os.getenv("THROTTLE_ANON", "300/min"),
         "user": os.getenv("THROTTLE_USER", "1200/min"),
         "auth": os.getenv("THROTTLE_AUTH", "20/min"),
+        "catalog_anon": os.getenv("THROTTLE_CATALOG_ANON", "60/min"),
+        "catalog_user": os.getenv("THROTTLE_CATALOG_USER", "240/min"),
         "ai": os.getenv("THROTTLE_AI", "30/min"),
         "contact": os.getenv("THROTTLE_CONTACT", "10/hour"),
         "password_reset": os.getenv("THROTTLE_PASSWORD_RESET", "5/hour"),

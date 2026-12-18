@@ -85,8 +85,8 @@ class AbuseReport(models.Model):
 
 
 class ContactMessage(models.Model):
-    """A report or question sent to the platform administrator from the app's contact form.
-    Saved here (admin dashboard) and also handed to the admin's WhatsApp by the sender."""
+    """A report, complaint or question sent to the platform administrator from the app.
+    The administrator answers it from «البلاغات (الشكاوي)» and the sender is notified in the app."""
 
     class Kind(models.TextChoices):
         PROBLEM = "problem", "مشكلة في التطبيق"
@@ -121,3 +121,57 @@ class ContactMessage(models.Model):
 
     def __str__(self):
         return f"#{self.pk} {self.get_kind_display()} - {self.name}"
+
+
+class StoredFile(models.Model):
+    """Uploaded file kept inside the database (see core.storage). Hosting disks are wiped on every
+    restart, which lost uploaded product photos; the database is permanent."""
+
+    name = models.CharField(max_length=200, unique=True)
+    content = models.BinaryField()
+    content_type = models.CharField(max_length=60, default="image/jpeg")
+    size = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "ملف مرفوع"
+        verbose_name_plural = "الملفات المرفوعة"
+
+    def __str__(self):
+        return self.name
+
+
+class License(models.Model):
+    """Work license uploaded and checked inside the platform. The photo is private: only its owner
+    and administrators can open it."""
+
+    class Role(models.TextChoices):
+        BUSINESS = "business", "صاحب عمل"
+        SUPPLIER = "supplier", "مورّد"
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "قيد الفحص"
+        APPROVED = "approved", "معتمدة"
+        REJECTED = "rejected", "مرفوضة"
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="licenses")
+    role = models.CharField("الدور", max_length=10, choices=Role.choices)
+    number = models.CharField("رقم الرخصة", max_length=60)
+    issuer = models.CharField("جهة الإصدار", max_length=120)
+    expires_on = models.DateField("تاريخ الانتهاء", null=True, blank=True)
+    image = models.ImageField("صورة الرخصة", upload_to="licenses/")
+    status = models.CharField("الحالة", max_length=10, choices=Status.choices, default=Status.PENDING, db_index=True)
+    admin_note = models.CharField("ملاحظة الإدارة", max_length=500, blank=True)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "رخصة عمل"
+        verbose_name_plural = "رخص العمل"
+
+    def __str__(self):
+        return f"{self.number} - {self.user}"

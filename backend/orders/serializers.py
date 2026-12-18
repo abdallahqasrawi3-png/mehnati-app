@@ -4,9 +4,9 @@ from rest_framework import serializers
 
 from accounts.serializers import map_url
 
-from .models import DeliveryPayer, Fulfillment, OrderStatusLog, PurchaseOrder, PurchaseOrderItem, SalesOrder, SalesOrderItem
+from .models import DeliveryPayer, Fulfillment, OrderMessage, OrderStatusLog, PurchaseOrder, PurchaseOrderItem, SalesOrder, SalesOrderItem
 from .service import purchase_role, sales_role
-from .workflow import NEXT_STEP_HINTS, allowed_next
+from .workflow import NEXT_STEP_HINTS, allowed_next, my_action, order_steps
 
 
 class StatusLogSerializer(serializers.ModelSerializer):
@@ -15,6 +15,23 @@ class StatusLogSerializer(serializers.ModelSerializer):
     class Meta:
         model = OrderStatusLog
         fields = ["from_status", "to_status", "actor_name", "note", "created_at"]
+
+
+class OrderMessageSerializer(serializers.ModelSerializer):
+    sender_name = serializers.SerializerMethodField()
+    is_mine = serializers.SerializerMethodField()
+    text = serializers.CharField(max_length=1000)
+
+    class Meta:
+        model = OrderMessage
+        fields = ["id", "text", "sender_name", "is_mine", "created_at"]
+        read_only_fields = ["created_at"]
+
+    def get_sender_name(self, obj):
+        return obj.sender.full_name if obj.sender else "مستخدم محذوف"
+
+    def get_is_mine(self, obj):
+        return obj.sender_id == self.context["request"].user.pk
 
 
 class SalesItemSerializer(serializers.ModelSerializer):
@@ -42,8 +59,9 @@ class PurchaseItemSerializer(serializers.ModelSerializer):
 DELIVERY_FIELDS = [
     "fulfillment", "recipient_name", "recipient_phone", "delivery_city", "delivery_area", "delivery_address",
     "delivery_landmark", "delivery_latitude", "delivery_longitude", "delivery_map_url",
-    "delivery_fee", "delivery_payer", "delivery_fee_is_final",
+    "delivery_fee", "delivery_payer", "delivery_fee_is_final", "buyer_paid_at", "seller_paid_at",
 ]
+PROGRESS_FIELDS = ["steps", "my_action", "messages_count"]
 
 
 class _OrderBase(serializers.ModelSerializer):
@@ -54,8 +72,17 @@ class _OrderBase(serializers.ModelSerializer):
     next_step = serializers.SerializerMethodField()
     shipment = serializers.SerializerMethodField()
     delivery_map_url = serializers.SerializerMethodField()
+    steps = serializers.SerializerMethodField()
+    my_action = serializers.SerializerMethodField()
+    messages_count = serializers.IntegerField(source="messages.count", read_only=True)
 
     kind = ""
+
+    def get_steps(self, obj):
+        return order_steps(obj)
+
+    def get_my_action(self, obj):
+        return my_action(obj, self._role(obj))
 
     def get_delivery_map_url(self, obj):
         return map_url(obj.delivery_latitude, obj.delivery_longitude)
@@ -99,7 +126,7 @@ class SalesOrderSerializer(_OrderBase):
         fields = [
             "id", "status", "status_display", "next_step", "my_role", "allowed_next", "customer", "customer_name",
             "business", "business_name", "items", "subtotal", "total", "notes", "requested_date",
-            *DELIVERY_FIELDS, "created_at", "updated_at", "completed_at", "status_logs", "shipment",
+            *DELIVERY_FIELDS, *PROGRESS_FIELDS, "created_at", "updated_at", "completed_at", "status_logs", "shipment",
             "review", "can_review",
         ]
 
@@ -124,7 +151,7 @@ class SalesOrderListSerializer(_OrderBase):
         model = SalesOrder
         fields = [
             "id", "status", "status_display", "my_role", "customer_name", "business", "business_name",
-            "items_count", "subtotal", "total", "fulfillment", "created_at",
+            "items_count", "subtotal", "total", "fulfillment", "my_action", "created_at",
         ]
 
     def get_allowed_next(self, obj):
@@ -145,7 +172,7 @@ class PurchaseOrderSerializer(_OrderBase):
         model = PurchaseOrder
         fields = [
             "id", "status", "status_display", "next_step", "my_role", "allowed_next", "business", "business_name",
-            "supplier", "supplier_name", "items", "subtotal", "total", "notes", *DELIVERY_FIELDS,
+            "supplier", "supplier_name", "items", "subtotal", "total", "notes", *DELIVERY_FIELDS, *PROGRESS_FIELDS,
             "created_at", "updated_at", "completed_at", "status_logs", "shipment",
         ]
 
@@ -160,7 +187,7 @@ class PurchaseOrderListSerializer(_OrderBase):
         model = PurchaseOrder
         fields = [
             "id", "status", "status_display", "my_role", "business_name", "supplier", "supplier_name",
-            "items_count", "subtotal", "total", "fulfillment", "created_at",
+            "items_count", "subtotal", "total", "fulfillment", "my_action", "created_at",
         ]
 
     def get_allowed_next(self, obj):

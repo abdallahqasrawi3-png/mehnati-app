@@ -73,7 +73,7 @@ def _bool(v):
 OFFER_ORDERING = {
     "price": ["price", "-id"],
     "-price": ["-price", "-id"],
-    "rating": ["-business__rating_avg", "-id"],
+    "rating": ["-business__rating_avg", "-business__rating_count", "-id"],
     "newest": ["-created_at"],
     "prep": ["preparation_days", "price"],
 }
@@ -89,7 +89,7 @@ def search_offers(params, qs=None):
     qs = public_offers() if qs is None else qs
     q = params.get("q")
     if q:
-        qs = qs.filter(keyword_q(q, ["title", "description", "business__name", "category__name"]))
+        qs = qs.filter(keyword_q(q, ["title", "description", "specifications", "business__name", "category__name"]))
     if (v := _int(params.get("category"))) is not None:
         qs = qs.filter(category_id=v)
     if (v := _int(params.get("city"))) is not None:

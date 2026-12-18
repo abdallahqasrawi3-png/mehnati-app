@@ -9,7 +9,7 @@ import { colors, dateTimeText, qty, space } from '../../theme';
 import { Button, Card, Chips, ErrorView, Field, KV, Loading, Row, Screen, SectionTitle, Select, T, Thumb, Toggle } from '../../ui';
 
 const EMPTY = {
-  title: '', description: '', specifications: '', category: null as number | null, unit: 'piece', price: '',
+  title: '', description: '', specifications: '', origin_name: '', category: null as number | null, unit: 'piece', price: '',
   min_order_quantity: '1', preparation_days: '0', low_stock_threshold: '0', is_available: true, initial_stock: '',
 };
 
@@ -30,7 +30,7 @@ export default function MaterialEditScreen({ route, navigation }: any) {
       const x = await api(`/my/materials/${id}/`);
       setM(x);
       setForm({
-        title: x.title, description: x.description, specifications: x.specifications, category: x.category, unit: x.unit, price: x.price,
+        title: x.title, description: x.description, specifications: x.specifications, origin_name: x.origin_name ?? '', category: x.category, unit: x.unit, price: x.price,
         min_order_quantity: x.min_order_quantity, preparation_days: String(x.preparation_days), low_stock_threshold: x.low_stock_threshold,
         is_available: x.is_available, initial_stock: '',
       });
@@ -85,6 +85,7 @@ export default function MaterialEditScreen({ route, navigation }: any) {
         <T weight="semibold" size={14}>وحدة القياس *</T>
         <Chips options={UNITS} value={form.unit} onChange={(v) => v && set('unit')(v)} />
         <Field label="المواصفات" value={form.specifications} onChangeText={set('specifications')} multiline placeholder="الخامة، العرض، اللون، الوزن…" />
+        <Field label="المورّد الأصلي (إذا كنت وسيطًا)" value={form.origin_name} onChangeText={set('origin_name')} placeholder="المصنع أو المستورد" />
         <Field label="الوصف" value={form.description} onChangeText={set('description')} multiline />
         <Row>
           <View style={{ flex: 1 }}><Field label="سعر الوحدة ₪ *" value={String(form.price)} onChangeText={set('price')} keyboardType="decimal-pad" /></View>
@@ -113,7 +114,7 @@ export default function MaterialEditScreen({ route, navigation }: any) {
                 </View>
               ))}
             </ScrollView>
-            <ImageUploadButton path={`/my/materials/${m.id}/images/`} onDone={load} />
+            <ImageUploadButton path={`/my/materials/${m.id}/images/`} onDone={load} title="إضافة صور" max={8} />
           </Card>
           <Card>
             <T weight="bold">المخزون ({m.unit_display})</T>

@@ -33,6 +33,7 @@ export default function MaterialScreen({ route, navigation }: any) {
       <T weight="bold" size={22}>{m.title}</T>
       <T weight="bold" size={22} color={colors.primary}>{money(m.price)} <T size={14} color={colors.muted}>لكل {m.unit_display}</T></T>
       <Card>
+        {m.origin_name ? <KV k="المورّد الأصلي" v={m.origin_name} /> : null}
         <KV k="المتاح" v={`${qty(avail)} ${m.unit_display}`} />
         <KV k="الحد الأدنى للشراء" v={`${qty(minQ)} ${m.unit_display}`} />
         <KV k="مدة التجهيز" v={`${m.preparation_days} يوم`} />
@@ -42,7 +43,7 @@ export default function MaterialScreen({ route, navigation }: any) {
       {m.specifications ? <Card><T weight="semibold">المواصفات</T><T>{m.specifications}</T></Card> : null}
       {m.description ? <Card><T weight="semibold">الوصف</T><T>{m.description}</T></Card> : null}
       <Card onPress={() => navigation.navigate('Supplier', { id: m.supplier.id })}>
-        <T size={13} color={colors.muted}>المورد</T>
+        <T size={13} color={colors.muted}>{m.origin_name ? 'المورّد الوسيط' : 'المورد'}</T>
         <T weight="bold">{m.supplier.name}</T>
         <T size={13} color={colors.muted}>{m.supplier.city_name}</T>
       </Card>

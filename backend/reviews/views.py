@@ -1,4 +1,5 @@
 from django.db import IntegrityError, transaction
+from django.db.models import Count
 from rest_framework import mixins, permissions, serializers, viewsets
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
@@ -30,6 +31,32 @@ class ReviewSerializer(serializers.ModelSerializer):
         if not 1 <= v <= 5:
             raise serializers.ValidationError("التقييم من 1 إلى 5.")
         return v
+
+
+def rateable_order(user, business):
+    """The user's latest completed order from this shop that has no review yet (one review per order)."""
+    if not user.is_authenticated:
+        return None
+    return SalesOrder.objects.filter(
+        customer=user, business=business, status=SalesOrder.Status.COMPLETED, review__isnull=True
+    ).order_by("-completed_at").first()
+
+
+def rating_sheet(business, user):
+    visible = Review.objects.filter(business=business, is_hidden=False)
+    counts = {row["rating"]: row["n"] for row in visible.order_by().values("rating").annotate(n=Count("id"))}
+    latest = visible.select_related("customer", "order").prefetch_related("order__items")[:3]
+    order = rateable_order(user, business)
+    mine = visible.filter(customer=user).first() if user.is_authenticated else None
+    return {
+        "business": {"id": business.pk, "name": business.name, "rating_avg": business.rating_avg,
+                     "rating_count": business.rating_count},
+        "distribution": [{"stars": n, "count": counts.get(n, 0)} for n in (5, 4, 3, 2, 1)],
+        "latest": ReviewSerializer(latest, many=True).data,
+        "rateable_order": order.pk if order else None,
+        "my_review": {"id": mine.pk, "rating": mine.rating, "comment": mine.comment} if mine else None,
+        "is_own": user.is_authenticated and business.owner_id == user.pk,
+    }
 
 
 class ReviewViewSet(mixins.ListModelMixin, mixins.CreateModelMixin, mixins.UpdateModelMixin, viewsets.GenericViewSet):

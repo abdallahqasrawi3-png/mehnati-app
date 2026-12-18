@@ -4,6 +4,7 @@ from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models import F, Q
+from django.utils import timezone
 
 from core.validators import validate_image_file
 
@@ -30,11 +31,32 @@ class Category(models.Model):
 
 
 class ProfileStatus(models.TextChoices):
+    PENDING = "pending", "بانتظار موافقة الإدارة"
     ACTIVE = "active", "فعّال"
+    REJECTED = "rejected", "مرفوض"
     SUSPENDED = "suspended", "موقوف"
 
 
-class BusinessProfile(models.Model):
+class ReviewedProfile(models.Model):
+    """Fields shared by business and supplier profiles: the administrator's decision on the join
+    request, and whether a work license was approved inside the platform."""
+
+    review_note = models.CharField("ملاحظة الإدارة على الطلب", max_length=500, blank=True, default="", db_default="")
+    reviewed_at = models.DateTimeField("وقت القرار", null=True, blank=True)
+    license_verified = models.BooleanField("رخصة معتمدة", default=False, db_default=False)
+    license_expires_on = models.DateField("انتهاء الرخصة", null=True, blank=True)
+
+    class Meta:
+        abstract = True
+
+    @property
+    def is_licensed(self):
+        if not self.license_verified:
+            return False
+        return self.license_expires_on is None or self.license_expires_on >= timezone.localdate()
+
+
+class BusinessProfile(ReviewedProfile):
     owner = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="business_profile")
     name = models.CharField("اسم المشروع", max_length=120)
     description = models.TextField("وصف مختصر", max_length=2000, blank=True)
@@ -75,6 +97,39 @@ class BusinessImage(models.Model):
         verbose_name_plural = "صور الأعمال"
 
 
+class SalePoint(models.Model):
+    """A real place where customers can see and pick up the products: shop, home, bazaar, exhibition.
+    The owner types the public address here on purpose; private addresses are never copied into it."""
+
+    class Kind(models.TextChoices):
+        SHOP = "shop", "محل / نقطة بيع"
+        HOME = "home", "استلام من البيت بموعد"
+        BAZAAR = "bazaar", "بازار / سوق"
+        EXHIBITION = "exhibition", "معرض"
+
+    business = models.ForeignKey(BusinessProfile, on_delete=models.CASCADE, related_name="sale_points")
+    name = models.CharField("اسم المكان", max_length=120)
+    kind = models.CharField("النوع", max_length=12, choices=Kind.choices, default=Kind.SHOP)
+    city = models.ForeignKey("core.City", on_delete=models.PROTECT, verbose_name="المدينة")
+    area = models.ForeignKey("core.Area", null=True, blank=True, on_delete=models.SET_NULL, verbose_name="المنطقة")
+    address = models.CharField("العنوان المعلن", max_length=200, blank=True)
+    hours = models.CharField("أوقات الدوام", max_length=120, blank=True)
+    phone = models.CharField("هاتف المكان", max_length=30, blank=True)
+    latitude = models.DecimalField("خط العرض", max_digits=9, decimal_places=6, null=True, blank=True)
+    longitude = models.DecimalField("خط الطول", max_digits=9, decimal_places=6, null=True, blank=True)
+    starts_on = models.DateField("من تاريخ", null=True, blank=True)
+    ends_on = models.DateField("حتى تاريخ", null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "نقطة بيع"
+        verbose_name_plural = "نقاط البيع"
+
+    def __str__(self):
+        return self.name
+
+
 class Offer(models.Model):
     class OfferType(models.TextChoices):
         READY = "ready", "منتج جاهز بكمية"
@@ -84,6 +139,7 @@ class Offer(models.Model):
     business = models.ForeignKey(BusinessProfile, on_delete=models.CASCADE, related_name="offers")
     title = models.CharField("العنوان", max_length=150)
     description = models.TextField("الوصف", max_length=4000, blank=True)
+    specifications = models.TextField("المواصفات", max_length=2000, blank=True, default="", db_default="")
     category = models.ForeignKey(Category, on_delete=models.PROTECT, verbose_name="التصنيف")
     offer_type = models.CharField("نوع العرض", max_length=20, choices=OfferType.choices, default=OfferType.READY)
     price = models.DecimalField(

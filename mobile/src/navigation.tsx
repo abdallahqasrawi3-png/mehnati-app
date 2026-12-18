@@ -4,6 +4,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
 import { useCart } from './cart';
+import { MenuButton } from './sidebar';
 import { colors, fonts } from './theme';
 import { T } from './ui';
 
@@ -16,6 +17,7 @@ import CompareScreen from './screens/public/CompareScreen';
 import MaterialsScreen from './screens/public/MaterialsScreen';
 import MaterialScreen from './screens/public/MaterialScreen';
 import SupplierScreen from './screens/public/SupplierScreen';
+import SalePointsScreen from './screens/public/SalePointsScreen';
 import CategoriesScreen from './screens/public/CategoriesScreen';
 import LoginScreen from './screens/auth/LoginScreen';
 import RegisterScreen from './screens/auth/RegisterScreen';
@@ -27,17 +29,20 @@ import ProfileScreen from './screens/account/ProfileScreen';
 import AddressesScreen from './screens/account/AddressesScreen';
 import NotificationsScreen from './screens/account/NotificationsScreen';
 import ContactAdminScreen from './screens/account/ContactAdminScreen';
+import LicenseScreen from './screens/account/LicenseScreen';
 import OrdersScreen from './screens/orders/OrdersScreen';
 import OrderScreen from './screens/orders/OrderScreen';
 import ShipmentsScreen from './screens/orders/ShipmentsScreen';
 import ShipmentScreen from './screens/orders/ShipmentScreen';
 import BusinessEditScreen from './screens/business/BusinessEditScreen';
+import MySalePointsScreen from './screens/business/MySalePointsScreen';
 import MyOffersScreen from './screens/business/MyOffersScreen';
 import OfferEditScreen from './screens/business/OfferEditScreen';
 import BusinessReportsScreen from './screens/business/BusinessReportsScreen';
 import SupplierEditScreen from './screens/supplier/SupplierEditScreen';
 import MyMaterialsScreen from './screens/supplier/MyMaterialsScreen';
 import MaterialEditScreen from './screens/supplier/MaterialEditScreen';
+import SourcingScreen from './screens/supplier/SourcingScreen';
 import SupplierReportsScreen from './screens/supplier/SupplierReportsScreen';
 import AdminScreen from './screens/admin/AdminScreen';
 
@@ -51,6 +56,8 @@ const headerOptions = {
   headerTitleAlign: 'center' as const,
   contentStyle: { backgroundColor: colors.bg },
 };
+/** Categories menu on every page (phones). */
+const withMenu = { headerRight: () => <MenuButton /> };
 
 function CartIcon({ color, size }: { color: string; size: number }) {
   const { sales, materials } = useCart();
@@ -72,10 +79,11 @@ function MainTabs() {
     <Tabs.Navigator
       screenOptions={{
         ...headerOptions,
+        ...withMenu,
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.muted,
         // Cairo is taller than the system font: give labels room so they are not clipped.
-        tabBarLabelStyle: { fontFamily: fonts.semibold, fontSize: 11, lineHeight: 18 },
+        tabBarLabelStyle: { fontFamily: fonts.semibold, fontSize: 11, lineHeight: 18, paddingHorizontal: 4, overflow: 'visible' },
         tabBarStyle: { backgroundColor: colors.card, borderTopColor: colors.border, height: 68, paddingBottom: 10, paddingTop: 6 },
       }}
     >
@@ -90,7 +98,7 @@ function MainTabs() {
 
 export default function RootNavigator() {
   return (
-    <Stack.Navigator screenOptions={headerOptions}>
+    <Stack.Navigator screenOptions={{ ...headerOptions, ...withMenu }}>
       <Stack.Screen name="Main" component={MainTabs} options={{ headerShown: false, title: 'مهنتي' }} />
       <Stack.Screen name="SmartSearch" component={SmartSearchScreen} options={{ title: 'المساعد الذكي' }} />
       <Stack.Screen name="Categories" component={CategoriesScreen} options={{ title: 'التصنيفات' }} />
@@ -106,7 +114,7 @@ export default function RootNavigator() {
       <Stack.Screen name="Profile" component={ProfileScreen} options={{ title: 'بياناتي' }} />
       <Stack.Screen name="Addresses" component={AddressesScreen} options={{ title: 'عناويني' }} />
       <Stack.Screen name="Notifications" component={NotificationsScreen} options={{ title: 'الإشعارات' }} />
-      <Stack.Screen name="ContactAdmin" component={ContactAdminScreen} options={{ title: 'تواصل مع الإدارة' }} />
+      <Stack.Screen name="ContactAdmin" component={ContactAdminScreen} options={{ title: 'بلاغ أو شكوى للإدارة' }} />
       <Stack.Screen name="Orders" component={OrdersScreen} options={{ title: 'الطلبات' }} />
       <Stack.Screen name="Order" component={OrderScreen} options={{ title: 'تفاصيل الطلب' }} />
       <Stack.Screen name="Shipments" component={ShipmentsScreen} options={{ title: 'الشحنات' }} />
@@ -119,6 +127,10 @@ export default function RootNavigator() {
       <Stack.Screen name="MyMaterials" component={MyMaterialsScreen} options={{ title: 'موادي الخام' }} />
       <Stack.Screen name="MaterialEdit" component={MaterialEditScreen} options={{ title: 'المادة الخام' }} />
       <Stack.Screen name="SupplierReports" component={SupplierReportsScreen} options={{ title: 'تقارير المورد' }} />
+      <Stack.Screen name="SalePoints" component={SalePointsScreen} options={{ title: 'نقاط البيع والبازارات' }} />
+      <Stack.Screen name="MySalePoints" component={MySalePointsScreen} options={{ title: 'نقاط البيع الخاصة بي' }} />
+      <Stack.Screen name="License" component={LicenseScreen} options={{ title: 'الرخصة' }} />
+      <Stack.Screen name="Sourcing" component={SourcingScreen} options={{ title: 'طلبات التوريد' }} />
       <Stack.Screen name="Admin" component={AdminScreen} options={{ title: 'لوحة مدير المنصة' }} />
     </Stack.Navigator>
   );

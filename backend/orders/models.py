@@ -34,6 +34,9 @@ class DeliverySnapshot(models.Model):
     )
     delivery_payer = models.CharField("من يدفع التوصيل", max_length=10, choices=DeliveryPayer.choices, default=DeliveryPayer.BUYER)
     delivery_fee_is_final = models.BooleanField("التكلفة نهائية", default=False)
+    # Payment happens outside the app (cash / transfer); each side only records its part.
+    buyer_paid_at = models.DateTimeField("قال المشتري إنه دفع", null=True, blank=True)
+    seller_paid_at = models.DateTimeField("أكد البائع استلام المبلغ", null=True, blank=True)
 
     class Meta:
         abstract = True
@@ -162,5 +165,31 @@ class OrderStatusLog(models.Model):
                     | Q(sales_order__isnull=True, purchase_order__isnull=False)
                 ),
                 name="statuslog_exactly_one_order",
+            )
+        ]
+
+
+class OrderMessage(models.Model):
+    """Discussion about one order, visible only to its two parties."""
+
+    sales_order = models.ForeignKey(SalesOrder, null=True, blank=True, on_delete=models.CASCADE, related_name="messages")
+    purchase_order = models.ForeignKey(
+        PurchaseOrder, null=True, blank=True, on_delete=models.CASCADE, related_name="messages"
+    )
+    sender = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    text = models.TextField("النص", max_length=1000)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        verbose_name = "رسالة على طلب"
+        verbose_name_plural = "رسائل الطلبات"
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    Q(sales_order__isnull=False, purchase_order__isnull=True)
+                    | Q(sales_order__isnull=True, purchase_order__isnull=False)
+                ),
+                name="ordermessage_exactly_one_order",
             )
         ]

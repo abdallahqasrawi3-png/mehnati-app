@@ -1,10 +1,12 @@
 import React from 'react';
 import { Linking, ScrollView, View } from 'react-native';
 import { imageUrl } from '../../api/client';
-import { Img, Offer, Paged } from '../../api/types';
-import { OfferCard } from '../../components';
+import { Img, Offer, Paged, SalePoint } from '../../api/types';
+import { CompareBar } from '../../compare';
+import { LicensedBadge, OfferCard } from '../../components';
 import { useApi } from '../../hooks';
 import ReportAbuse from '../../ReportAbuse';
+import { SalePointCard } from '../../salepoints';
 import { colors, dateText, space } from '../../theme';
 import { Badge, Button, Card, Empty, ErrorView, KV, Loading, Notice, Row, Screen, SectionTitle, Stars, T, Thumb } from '../../ui';
 
@@ -12,6 +14,7 @@ type Business = {
   id: number; name: string; description: string; category: { name: string }; city_name: string; area_name: string | null;
   public_phone: string | null; public_whatsapp: string | null; working_hours: string; pickup_available: boolean;
   delivery_available: boolean; rating_avg: string; rating_count: number; logo: string | null; work_images: Img[]; offers_count: number;
+  is_licensed?: boolean; sale_points?: SalePoint[];
 };
 type Review = { id: number; rating: number; comment: string; customer_name: string; items: string[]; created_at: string };
 
@@ -27,6 +30,7 @@ export default function BusinessScreen({ route }: any) {
   const wa = x.public_whatsapp?.replace(/[^0-9]/g, '');
 
   return (
+    <View style={{ flex: 1 }}>
     <Screen refreshing={b.loading} onRefresh={() => { b.reload(); offers.reload(); reviews.reload(); }}>
       <Card style={{ alignItems: 'center' }}>
         <Thumb uri={imageUrl(x.logo) ?? imageUrl(x.work_images[0]?.image)} size={84} style={{ borderRadius: 42 }} />
@@ -34,6 +38,7 @@ export default function BusinessScreen({ route }: any) {
         <Row wrap gap={6} style={{ justifyContent: 'center' }}>
           <Badge text={x.category.name} tone="primary" />
           <Badge text={`${x.city_name}${x.area_name ? ' - ' + x.area_name : ''}`} />
+          <LicensedBadge show={x.is_licensed} />
         </Row>
         <Stars value={x.rating_avg} count={x.rating_count} size={16} />
         {x.description ? <T center color={colors.muted}>{x.description}</T> : null}
@@ -52,6 +57,12 @@ export default function BusinessScreen({ route }: any) {
         )}
         <T size={12} color={colors.muted}>يظهر الموقع العام فقط (المدينة/المنطقة) لحماية خصوصية صاحب المشروع.</T>
       </Card>
+      {x.sale_points?.length ? (
+        <>
+          <SectionTitle title="نقاط البيع على أرض الواقع" />
+          {x.sale_points.map((p) => <SalePointCard key={p.id} point={p} />)}
+        </>
+      ) : null}
       {x.work_images.length ? (
         <>
           <SectionTitle title="صور الأعمال" />
@@ -62,7 +73,7 @@ export default function BusinessScreen({ route }: any) {
       ) : null}
       <SectionTitle title="المنتجات والخدمات" />
       {offers.loading ? <Loading /> : !offers.data?.results.length ? <Empty title="لا توجد عروض حاليًا" /> :
-        offers.data.results.map((o) => <OfferCard key={o.id} offer={o} compact />)}
+        offers.data.results.map((o) => <OfferCard key={o.id} offer={o} compact comparable />)}
       <SectionTitle title={`التقييمات (${x.rating_count})`} />
       {reviews.loading ? <Loading /> : !reviews.data?.results.length ? <Empty icon="star-outline" title="لا توجد تقييمات بعد" subtitle="التقييمات تأتي فقط من عملاء أكملوا طلباتهم." /> :
         reviews.data.results.map((r) => (
@@ -77,6 +88,9 @@ export default function BusinessScreen({ route }: any) {
           </Card>
         ))}
       <ReportAbuse type="business" id={x.id} />
+      <View style={{ height: 60 }} />
     </Screen>
+    <CompareBar kind="offers" />
+    </View>
   );
 }

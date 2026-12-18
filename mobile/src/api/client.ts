@@ -140,6 +140,8 @@ export async function api<T = any>(path: string, opts: Options = {}, retried = f
     let msg = errorMessage(data, res.status);
     if (res.status === 401 && !data?.detail) msg = 'يجب تسجيل الدخول.';
     if (res.status === 404 && (!data || data.detail === 'No Offer matches the given query.')) msg = 'العنصر غير موجود.';
+    // No JSON at all: this address does not exist on the server yet (the app was updated before the server).
+    if (res.status === 404 && !data) msg = 'هذه الميزة ستعمل بعد تحديث الخادم.';
     if (res.status === 429) msg = 'طلبات كثيرة. انتظر قليلًا ثم حاول مجددًا.';
     if (res.status >= 500) msg = 'حدث خطأ في الخادم. حاول لاحقًا.';
     throw new ApiError(msg, res.status, data);
@@ -153,8 +155,8 @@ export function imageUrl(path?: string | null): string | undefined {
   return `${SERVER_URL}${path}`;
 }
 
-export async function uploadImage(path: string, uri: string, field = 'image') {
-  const form = new FormData();
+/** Adds a picked image to a form, on the web and on phones. */
+export async function imagePart(form: FormData, field: string, uri: string) {
   if (Platform.OS === 'web') {
     const blob = await (await fetch(uri)).blob();
     const ext = blob.type.split('/')[1] || 'jpg';
@@ -165,5 +167,10 @@ export async function uploadImage(path: string, uri: string, field = 'image') {
     // @ts-ignore React Native file object
     form.append(field, { uri, name, type: `image/${ext === 'jpg' ? 'jpeg' : ext}` });
   }
+}
+
+export async function uploadImage(path: string, uri: string, field = 'image') {
+  const form = new FormData();
+  await imagePart(form, field, uri);
   return api(path, { method: 'POST', form });
 }

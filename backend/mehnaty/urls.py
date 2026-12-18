@@ -3,21 +3,23 @@ from django.contrib import admin
 from django.http import JsonResponse
 from django.urls import include, path
 from django.views.generic import RedirectView
-from django.views.static import serve
 from rest_framework.routers import DefaultRouter
 from rest_framework_simplejwt.views import TokenRefreshView
 
 from accounts import views as acc
 from ai_assistant import views as ai
 from catalog import views as cat
+from core import approvals
 from core import views as core
+from core.media import public_media
 from inventory import views as inv
 from notifications.views import NotificationViewSet
-from orders.views import PurchaseOrderViewSet, SalesOrderViewSet
+from orders.views import MyTasksView, PurchaseOrderViewSet, SalesOrderViewSet
 from reports import views as rep
 from reviews.views import ReviewViewSet
 from shipping.views import CarrierViewSet, ShipmentViewSet
 from suppliers import views as sup
+from suppliers.sourcing import SourcingRequestViewSet
 
 admin.site.site_header = "إدارة منصة مهنتي"
 admin.site.site_title = "مهنتي"
@@ -29,6 +31,10 @@ router.register("categories", cat.CategoryViewSet, basename="category")
 router.register("offers", cat.OfferViewSet, basename="offer")
 router.register("businesses", cat.BusinessViewSet, basename="business")
 router.register("my/offers", cat.MyOfferViewSet, basename="my-offer")
+router.register("sale-points", cat.SalePointViewSet, basename="sale-point")
+router.register("my/sale-points", cat.MySalePointViewSet, basename="my-sale-point")
+router.register("my/licenses", approvals.MyLicenseViewSet, basename="my-license")
+router.register("sourcing", SourcingRequestViewSet, basename="sourcing")
 router.register("suppliers", sup.SupplierViewSet, basename="supplier")
 router.register("materials", sup.MaterialViewSet, basename="material")
 router.register("my/materials", sup.MyMaterialViewSet, basename="my-material")
@@ -43,6 +49,7 @@ router.register("abuse-reports", core.AbuseReportViewSet, basename="abuse-report
 router.register("admin/users", acc.AdminUserViewSet, basename="admin-user")
 router.register("admin/abuse-reports", core.AdminAbuseReportViewSet, basename="admin-abuse-report")
 router.register("admin/contact-messages", core.AdminContactMessageViewSet, basename="admin-contact-message")
+router.register("admin/licenses", approvals.AdminLicenseViewSet, basename="admin-license")
 router.register("admin/profiles", core.AdminProfileStatusViewSet, basename="admin-profile")
 
 
@@ -67,6 +74,9 @@ api = [
     path("my/business/images/", cat.MyBusinessImagesView.as_view()),
     path("my/business/images/<int:image_id>/", cat.MyBusinessImagesView.as_view()),
     path("my/supplier/", sup.MySupplierView.as_view()),
+    path("my/tasks/", MyTasksView.as_view()),
+    path("license-image/<str:token>/", approvals.license_image, name="license-image"),
+    path("admin/products/", core.AdminProductsView.as_view()),
     path("inventory/low-stock/", inv.LowStockView.as_view()),
     path("reports/business/", rep.BusinessReportView.as_view()),
     path("reports/supplier/", rep.SupplierReportView.as_view()),
@@ -86,4 +96,4 @@ urlpatterns = [
 
 if settings.SERVE_MEDIA:
     # Development, or hosts without a file server (SERVE_MEDIA=true). Files are served, never executed.
-    urlpatterns += [path("media/<path:path>", serve, {"document_root": settings.MEDIA_ROOT})]
+    urlpatterns += [path("media/<path:path>", public_media)]

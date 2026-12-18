@@ -7,6 +7,7 @@ import { ImageUploadButton } from '../../components';
 import { confirm, useToast } from '../../feedback';
 import { useRefData } from '../../refdata';
 import { colors, space } from '../../theme';
+import { ApprovalNotice } from '../../workspace';
 import { Badge, Button, Card, ErrorView, Field, Loading, Notice, Row, Screen, SectionTitle, Select, T, Thumb, Toggle } from '../../ui';
 
 const EMPTY = {
@@ -50,8 +51,9 @@ export default function BusinessEditScreen({ navigation }: any) {
       const p = await api('/my/business/', { method: exists ? 'PATCH' : 'POST', body: form });
       setProfile(p);
       await refreshMe();
-      toast(exists ? 'تم حفظ ملف المشروع.' : 'تم إنشاء مشروعك! أضف الآن منتجاتك وخدماتك.');
-      if (!exists) navigation.replace('MyOffers');
+      const waiting = p.status === 'pending';
+      toast(waiting ? 'تم إرسال طلبك إلى مدير النظام للموافقة.' : exists ? 'تم حفظ ملف المشروع.' : 'تم إنشاء مشروعك! أضف الآن منتجاتك وخدماتك.');
+      if (!exists) navigation.replace(waiting ? 'License' : 'MyOffers', waiting ? { role: 'business' } : undefined);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'تعذر الحفظ');
     }
@@ -67,8 +69,8 @@ export default function BusinessEditScreen({ navigation }: any) {
 
   return (
     <Screen style={{ maxWidth: 680 }}>
-      {profile?.status === 'suspended' ? <Notice tone="danger" text="مشروعك موقوف من إدارة المنصة ولا يظهر للعملاء حاليًا." /> : null}
-      {!exists ? <Notice text="أنشئ ملف مشروعك المنزلي ليظهر للعملاء. يظهر للعامة المدينة والمنطقة فقط، لا عنوانك الدقيق." /> : null}
+      <ApprovalNotice status={profile?.status} note={profile?.review_note} />
+      {!exists ? <Notice text="أنشئ ملف مشروعك المنزلي ويوافق عليه مدير النظام ثم يظهر للزبائن. يظهر للعامة المدينة والمنطقة فقط، لا عنوانك الدقيق." /> : null}
       <Card>
         <Field label="اسم المشروع *" value={form.name} onChangeText={set('name')} />
         <Field label="وصف مختصر" value={form.description} onChangeText={set('description')} multiline />
@@ -87,10 +89,19 @@ export default function BusinessEditScreen({ navigation }: any) {
         <T size={12} color={colors.muted}>بدون الموافقة لن تظهر الأرقام، ويطلب العملاء عبر التطبيق.</T>
       </Card>
       {error ? <ErrorView message={error} /> : null}
-      <Button title={exists ? 'حفظ التغييرات' : 'إنشاء المشروع'} onPress={save} disabled={!form.name || !form.category || !form.city} disabledReason="أكمل الحقول المطلوبة (*)" />
+      <Button title={profile?.status === 'rejected' ? 'حفظ وإعادة إرسال الطلب' : exists ? 'حفظ التغييرات' : 'إرسال الطلب للموافقة'} onPress={save} disabled={!form.name || !form.category || !form.city} disabledReason="أكمل الحقول المطلوبة (*)" />
 
       {exists && profile ? (
         <>
+          {profile.status !== undefined ? (
+            <Card>
+              <Row style={{ justifyContent: 'space-between' }}>
+                <T weight="bold">رخصة العمل</T>
+                <Badge text={profile.is_licensed ? 'معتمدة' : 'غير معتمدة بعد'} tone={profile.is_licensed ? 'success' : 'neutral'} />
+              </Row>
+              <Button small variant="outline" icon="ribbon-outline" title="رفع الرخصة ومتابعة فحصها" onPress={() => navigation.navigate('License', { role: 'business' })} />
+            </Card>
+          ) : null}
           <SectionTitle title="الشعار" />
           <Card>
             <Row>
@@ -110,7 +121,7 @@ export default function BusinessEditScreen({ navigation }: any) {
                 </View>
               ))}
             </ScrollView>
-            <ImageUploadButton path="/my/business/images/" onDone={load} />
+            <ImageUploadButton path="/my/business/images/" onDone={load} title="إضافة صور" max={8} />
             <T size={12} color={colors.muted}>JPG أو PNG أو WEBP، حتى 5 ميغابايت.</T>
           </Card>
           <Row><Badge text={`التقييم: ${profile.rating_avg} (${profile.rating_count})`} tone="gold" /></Row>

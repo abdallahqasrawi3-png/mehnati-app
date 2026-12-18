@@ -7,6 +7,8 @@ import { confirm, useToast } from '../../feedback';
 import { useApi } from '../../hooks';
 import { colors, dateText, dateTimeText, money, qty, space } from '../../theme';
 import { Button, Card, Chips, ErrorView, Field, KV, Loading, Notice, Row, Screen, SectionTitle, Stars, T, Toggle } from '../../ui';
+import { StarPicker } from '../../widgets';
+import { Discussion, PaymentCard, StepsCard } from './OrderTalk';
 
 const ACTION_LABELS: Record<string, { label: string; variant: any; icon: any }> = {
   accepted: { label: 'قبول الطلب', variant: 'primary', icon: 'checkmark-circle-outline' },
@@ -29,7 +31,7 @@ const LOG_NAMES: Record<string, string> = {
 
 function ReviewForm({ orderId, onDone }: { orderId: number; onDone: () => void }) {
   const toast = useToast();
-  const [rating, setRating] = useState(5);
+  const [rating, setRating] = useState(0);
   const [comment, setComment] = useState('');
   const send = async () => {
     try {
@@ -41,15 +43,11 @@ function ReviewForm({ orderId, onDone }: { orderId: number; onDone: () => void }
     }
   };
   return (
-    <Card>
-      <T weight="bold">قيّم تجربتك</T>
-      <Row>
-        {[1, 2, 3, 4, 5].map((n) => (
-          <Ionicons key={n} name={n <= rating ? 'star' : 'star-outline'} size={32} color={colors.gold} onPress={() => setRating(n)} accessibilityLabel={`${n} نجوم`} />
-        ))}
-      </Row>
+    <Card style={{ borderColor: colors.gold, borderWidth: 1.5 }}>
+      <T weight="bold" center>قيّم تجربتك</T>
+      <StarPicker value={rating} onChange={setRating} />
       <Field multiline value={comment} onChangeText={setComment} placeholder="اكتب رأيك في المنتج والتعامل (اختياري)" />
-      <Button title="إرسال التقييم" onPress={send} />
+      <Button title="إرسال التقييم" onPress={send} disabled={!rating} disabledReason="اختر عدد النجوم" />
     </Card>
   );
 }
@@ -129,12 +127,12 @@ export default function OrderScreen({ route, navigation }: any) {
   if (error || !o) return <Screen><ErrorView message={error ?? ''} onRetry={reload} /></Screen>;
 
   const seller = o.my_role === 'seller';
+  const labelOf = (status: string) => (!seller && status === 'completed' ? 'استلمت الطلب' : ACTION_LABELS[status]?.label ?? status);
   const finalStates = kind === 'sales' ? ['completed', 'rejected', 'cancelled'] : ['received', 'rejected', 'cancelled'];
   const shippable = kind === 'sales' ? ['accepted', 'preparing', 'ready', 'in_transit', 'delivery_failed'] : ['accepted', 'preparing', 'shipped'];
 
   const move = async (status: string) => {
-    const a = ACTION_LABELS[status];
-    if (!(await confirm(`${a?.label ?? status}؟`, 'سيتم إشعار الطرف الآخر بالتغيير.'))) return;
+    if (!(await confirm(`${labelOf(status)}؟`, 'سيتم إشعار الطرف الآخر بالتغيير.'))) return;
     try {
       setData(await api(`${path}transition/`, { method: 'POST', body: { status, note } }));
       setNote('');
@@ -167,6 +165,22 @@ export default function OrderScreen({ route, navigation }: any) {
         {o.requested_date ? <KV k="الموعد المطلوب" v={dateText(o.requested_date)} /> : null}
         {o.notes ? <KV k="ملاحظات" v={o.notes} /> : null}
       </Card>
+
+      <StepsCard order={o} />
+      {o.allowed_next.length ? (
+        <Card style={o.my_action ? { borderColor: colors.gold, borderWidth: 1.5 } : null}>
+          <T weight="bold" size={17}>{o.my_action ? `مطلوب منك الآن: ${o.my_action.label}` : 'الإجراءات المتاحة'}</T>
+          <Field value={note} onChangeText={setNote} placeholder="ملاحظة مع التغيير (اختياري، مثل سبب الرفض)" />
+          {o.allowed_next.map((s: any) => (
+            <Button key={s.status} title={ACTION_LABELS[s.status] ? labelOf(s.status) : s.label} variant={ACTION_LABELS[s.status]?.variant ?? 'primary'} icon={ACTION_LABELS[s.status]?.icon} onPress={() => move(s.status)} />
+          ))}
+          {!seller && o.status !== 'pending' && kind === 'sales' ? <T size={12} color={colors.muted}>يمكن للعميل الإلغاء فقط قبل قبول الطلب.</T> : null}
+        </Card>
+      ) : !finalStates.includes(o.status) ? (
+        <Notice text={seller ? 'لا يوجد إجراء متاح لك الآن.' : 'بانتظار تحديث البائع للطلب.'} />
+      ) : null}
+      {kind === 'sales' && o.can_review ? <ReviewForm orderId={o.id} onDone={reload} /> : null}
+      <PaymentCard order={o} path={path} onDone={setData} />
 
       <SectionTitle title="العناصر" />
       <Card>
@@ -209,19 +223,6 @@ export default function OrderScreen({ route, navigation }: any) {
         ) : null}
       </Card>
 
-      {o.allowed_next.length ? (
-        <Card>
-          <T weight="bold">الإجراءات المتاحة</T>
-          <Field value={note} onChangeText={setNote} placeholder="ملاحظة مع التغيير (اختياري، مثل سبب الرفض)" />
-          {o.allowed_next.map((s: any) => (
-            <Button key={s.status} title={ACTION_LABELS[s.status]?.label ?? s.label} variant={ACTION_LABELS[s.status]?.variant ?? 'primary'} icon={ACTION_LABELS[s.status]?.icon} onPress={() => move(s.status)} />
-          ))}
-          {!seller && o.status !== 'pending' && kind === 'sales' ? <T size={12} color={colors.muted}>يمكن للعميل الإلغاء فقط قبل قبول الطلب.</T> : null}
-        </Card>
-      ) : !finalStates.includes(o.status) ? (
-        <Notice text={seller ? 'لا يوجد إجراء متاح لك الآن.' : 'بانتظار تحديث البائع للطلب.'} />
-      ) : null}
-
       {seller && o.fulfillment === 'delivery' && !finalStates.includes(o.status) ? (
         <DeliveryTerms order={o} path={path} onDone={setData} />
       ) : null}
@@ -236,7 +237,7 @@ export default function OrderScreen({ route, navigation }: any) {
           {o.review.comment ? <T>{o.review.comment}</T> : null}
         </Card>
       ) : null}
-      {kind === 'sales' && o.can_review ? <ReviewForm orderId={o.id} onDone={reload} /> : null}
+      <Discussion path={path} />
 
       <Button title="مشكلة في هذا الطلب؟ أبلغ الإدارة" variant="ghost" icon="chatbubbles-outline"
         onPress={() => navigation.navigate('ContactAdmin', { kind: 'order', order: o.id })} />
