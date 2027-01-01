@@ -2,6 +2,7 @@ import React from 'react';
 import { Image, ImageBackground, Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
 import { Paged } from '../../api/types';
 import { useAuth } from '../../auth';
 import { Brand } from '../../brand';
@@ -92,10 +93,23 @@ export default function AccountScreen({ navigation }: any) {
   const { width } = useLayout();
   const chooseRole = useChooseRole();
   const [changingRole, setChangingRole] = React.useState(false);
+  const [avatarUri, setAvatarUri] = React.useState<string | null>(null);
   const contentW = Math.min(width, 980) - space.lg * 2;
   // 6 on wide screens fits the business section (6 tiles) in one row; 3 on phones.
   const cols = contentW >= 740 ? 6 : contentW >= 500 ? 4 : 3;
   const tileW = Math.floor((contentW - space.sm * (cols - 1)) / cols);
+
+  const pickAvatar = async () => {
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) return;
+    const res = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.8,
+      allowsEditing: true,
+      aspect: [1, 1],
+    });
+    if (!res.canceled && res.assets[0]) setAvatarUri(res.assets[0].uri);
+  };
 
   const hasBiz = !!me?.business_profile_id;
   const hasSup = !!me?.supplier_profile_id;
@@ -166,9 +180,18 @@ export default function AccountScreen({ navigation }: any) {
                 </Pressable>
               </Row>
               <Row gap={space.md}>
-                <View style={{ width: 72, height: 72, borderRadius: 36, backgroundColor: colors.goldSoft, borderWidth: 3, borderColor: colors.gold, alignItems: 'center', justifyContent: 'center' }}>
-                  <T weight="bold" size={30} color={colors.primaryDark} center style={{ lineHeight: 40 }}>{initial}</T>
-                </View>
+                <Pressable onPress={pickAvatar} accessibilityRole="button" accessibilityLabel="تغيير الصورة" style={{ width: 72, height: 72 }}>
+                  <View style={{ width: 72, height: 72, borderRadius: 36, backgroundColor: colors.goldSoft, borderWidth: 3, borderColor: colors.gold, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+                    {avatarUri ? (
+                      <Image source={{ uri: avatarUri }} style={{ width: '100%', height: '100%' }} />
+                    ) : (
+                      <T weight="bold" size={30} color={colors.primaryDark} center style={{ lineHeight: 40 }}>{initial}</T>
+                    )}
+                  </View>
+                  <View style={{ position: 'absolute', bottom: 0, right: 0, width: 26, height: 26, borderRadius: 13, backgroundColor: colors.primary, borderWidth: 2, borderColor: colors.gold, alignItems: 'center', justifyContent: 'center' }}>
+                    <Ionicons name="camera" size={13} color="#fff" />
+                  </View>
+                </Pressable>
                 <View style={{ flex: 1, gap: 2 }}>
                   <T weight="bold" size={22} color="#fff" numberOfLines={1}>{name}</T>
                   <T size={13} color={colors.goldSoft} numberOfLines={1}>{me.email}</T>
