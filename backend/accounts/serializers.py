@@ -54,13 +54,14 @@ class MeSerializer(serializers.ModelSerializer):
     supplier_profile_id = serializers.SerializerMethodField()
     business_status = serializers.CharField(source="business_profile.status", read_only=True, default=None)
     supplier_status = serializers.CharField(source="supplier_profile.status", read_only=True, default=None)
+    avatar = serializers.ImageField(read_only=True)
 
     class Meta:
         model = User
         fields = [
             "id", "email", "full_name", "phone", "city", "city_name", "roles", "is_staff",
             "business_profile_id", "supplier_profile_id", "business_status", "supplier_status", "active_role",
-            "date_joined",
+            "avatar", "date_joined",
         ]
         read_only_fields = ["id", "email", "roles", "is_staff", "date_joined"]
 
@@ -188,3 +189,7 @@ class AdminUserSerializer(serializers.ModelSerializer):
         model = User
         fields = ["id", "email", "full_name", "is_active", "is_staff", "roles", "date_joined", "last_login"]
         read_only_fields = fields
+
+
+class AvatarUploadSerializer(serializers.Serializer):
+    image = serializers.ImageField()
