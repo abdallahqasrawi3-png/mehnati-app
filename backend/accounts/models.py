@@ -1,5 +1,6 @@
 from django.contrib.auth.models import AbstractUser, UserManager
 from django.db import models
+from core.validators import validate_image_file
 
 
 class MehnatyUserManager(UserManager):
@@ -38,6 +39,7 @@ class User(AbstractUser):
         "واجهة المستخدم", max_length=12, choices=ActiveRole.choices, blank=True, default="", db_default="",
         help_text="جواب المستخدم على سؤال «شو دورك؟». يحدد الواجهة التي تفتح له ولا يمنح أي صلاحية.",
     )
+    avatar = models.ImageField("الصورة الشخصية", upload_to="users/avatars/", blank=True, validators=[validate_image_file])
 
     objects = MehnatyUserManager()
 
