@@ -24,66 +24,27 @@ function useCurrentRoute() {
   return route;
 }
 
-/** Cream pill row with a gold icon badge. Selected row turns deep green. */
 function Item({ icon, label, active, onPress }: { icon: string; label: string; active?: boolean; onPress: () => void }) {
   return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityState={{ selected: !!active }}
-      style={({ pressed }) => ({
-        borderRadius: radius.pill,
-        paddingHorizontal: space.sm,
-        paddingVertical: 6,
-        marginVertical: 3,
-        borderWidth: 1,
-        borderColor: active ? colors.gold : colors.border,
-        backgroundColor: active ? colors.primary : pressed ? colors.goldSoft : colors.card,
-        opacity: pressed ? 0.85 : 1,
-        ...shadow,
-      })}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: !!active }}
+      style={({ pressed }) => ({ borderRadius: radius.pill, paddingHorizontal: 6, paddingVertical: 5, opacity: pressed ? 0.7 : 1, borderWidth: 1, borderColor: active ? colors.gold : 'transparent', backgroundColor: active ? colors.goldSoft : 'transparent' })}>
       <Row gap={space.md}>
-        <View
-          style={{
-            width: 30,
-            height: 30,
-            borderRadius: 15,
-            alignItems: 'center',
-            justifyContent: 'center',
-            backgroundColor: active ? colors.primaryDark : colors.goldSoft,
-          }}>
-          <Ionicons name={icon as any} size={16} color={active ? colors.gold : colors.primary} />
+        <View style={{ width: 34, height: 34, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: active ? colors.primary : colors.primarySoft }}>
+          <Ionicons name={icon as any} size={17} color={active ? colors.white : colors.primary} />
         </View>
-        <T size={14} weight={active ? 'bold' : 'semibold'} color={active ? colors.white : colors.text} numberOfLines={1} style={{ flex: 1 }}>
-          {label}
-        </T>
+        <T size={14} weight={active ? 'bold' : 'semibold'} color={active ? colors.primaryDark : colors.text} numberOfLines={1} style={{ flex: 1 }}>{label}</T>
       </Row>
     </Pressable>
   );
 }
 
-/** Dark green header pill, like the "المنتجات والخدمات" button in the design. */
-function Heading({ text, icon = 'grid-outline' }: { text: string; icon?: string }) {
+function Heading({ text }: { text: string }) {
   return (
-    <View
-      style={{
-        flexDirection: ROW,
-        alignItems: 'center',
-        gap: space.sm,
-        borderRadius: radius.pill,
-        paddingHorizontal: space.md,
-        paddingVertical: 9,
-        marginTop: space.md,
-        marginBottom: space.xs,
-        backgroundColor: colors.primaryDark,
-        borderWidth: 1,
-        borderColor: colors.gold,
-      }}>
-      <Ionicons name={icon as any} size={17} color={colors.gold} />
-      <T size={14} weight="bold" color={colors.white} style={{ flex: 1 }}>
-        {text}
-      </T>
-    </View>
+    <Row style={{ paddingHorizontal: 6, marginTop: space.lg, marginBottom: 6 }}>
+      <View style={{ width: 4, height: 16, borderRadius: radius.pill, backgroundColor: colors.gold }} />
+      <T size={13} weight="bold" color={colors.primaryDark}>{text}</T>
+      <View style={{ flex: 1, height: 1, backgroundColor: colors.border }} />
+    </Row>
   );
 }
 
@@ -94,47 +55,24 @@ function Categories({ onPick }: { onPick?: () => void }) {
     onPick?.();
     go(name, params);
   };
-  const at = (screen: string, id: number | null) =>
-    route?.name === screen && Number(route?.params?.category ?? 0) === (id ?? 0);
+  const at = (screen: string, id: number | null) => route?.name === screen && Number(route?.params?.category ?? 0) === (id ?? 0);
   const search = (category: number | null) => open('Main', { screen: 'Search', params: { category, q: '' } });
   const materials = (category: number | null) => open('Main', { screen: 'Materials', params: { category } });
-
   return (
-    <ScrollView
-      style={{ backgroundColor: colors.goldSoft }}
-      contentContainerStyle={{ padding: space.sm, paddingBottom: space.xl }}>
-      <Heading text="المنتجات والخدمات" icon="apps-outline" />
-      <Item icon="home-outline" label="كل الأصناف" active={at('Search', null)} onPress={search(null)} />
+    <ScrollView contentContainerStyle={{ padding: space.md, paddingTop: 0, paddingBottom: space.xl, gap: 4 }}>
+      <Heading text="المنتجات والخدمات" />
+      <Item icon="apps-outline" label="كل الأصناف" active={at('Search', null)} onPress={search(null)} />
       {offerCategories.map((c) => (
-        <Item
-          key={c.id}
-          icon={CATEGORY_ICONS[c.name] ?? 'pricetag-outline'}
-          label={c.name}
-          active={at('Search', c.id)}
-          onPress={search(c.id)}
-        />
+        <Item key={c.id} icon={CATEGORY_ICONS[c.name] ?? 'pricetag-outline'} label={c.name} active={at('Search', c.id)} onPress={search(c.id)} />
       ))}
-
-      <Heading text="المواد الخام" icon="leaf-outline" />
+      <Heading text="المواد الخام" />
       <Item icon="layers-outline" label="كل المواد" active={at('Materials', null)} onPress={materials(null)} />
       {materialCategories.map((c) => (
-        <Item
-          key={c.id}
-          icon={CATEGORY_ICONS[c.name] ?? 'cube-outline'}
-          label={c.name}
-          active={at('Materials', c.id)}
-          onPress={materials(c.id)}
-        />
+        <Item key={c.id} icon={CATEGORY_ICONS[c.name] ?? 'cube-outline'} label={c.name} active={at('Materials', c.id)} onPress={materials(c.id)} />
       ))}
-
-      <Heading text="على أرض الواقع" icon="storefront-outline" />
+      <Heading text="على أرض الواقع" />
       <Item icon="storefront-outline" label="نقاط البيع والبازارات" active={route?.name === 'SalePoints'} onPress={open('SalePoints')} />
-
-      {error ? (
-        <T size={12} color={colors.danger} style={{ padding: space.sm }}>
-          {error}
-        </T>
-      ) : null}
+      {error ? <T size={12} color={colors.danger} style={{ padding: space.sm }}>{error}</T> : null}
     </ScrollView>
   );
 }
@@ -145,12 +83,7 @@ export function MenuButton({ color = '#fff' }: { color?: string }) {
   const { sidebar } = useLayout();
   if (sidebar) return null;
   return (
-    <Pressable
-      onPress={open}
-      hitSlop={10}
-      accessibilityRole="button"
-      accessibilityLabel="قائمة الأصناف"
-      style={{ paddingHorizontal: space.sm }}>
+    <Pressable onPress={open} hitSlop={10} accessibilityRole="button" accessibilityLabel="قائمة الأصناف" style={{ paddingHorizontal: space.sm }}>
       <Ionicons name="menu" size={26} color={color} />
     </Pressable>
   );
@@ -163,42 +96,30 @@ export function SidebarLayout({ children }: { children: ReactNode }) {
   const route = useCurrentRoute();
   const value = useMemo(() => ({ open: () => setShown(true) }), []);
   const permanent = sidebar && !WITHOUT_SIDEBAR.includes(route?.name ?? '');
-
   return (
     <Ctx.Provider value={value}>
       <View style={{ flex: 1, flexDirection: ROW }}>
         {permanent ? (
-          <View
-            style={{
-              width: SIDEBAR_WIDTH,
-              backgroundColor: colors.goldSoft,
-              borderColor: colors.gold,
-              borderEndWidth: 1,
-            }}>
-            <Categories />
+          <View style={{ width: SIDEBAR_WIDTH, backgroundColor: colors.bg, padding: 10 }}>
+            <View style={{ flex: 1, backgroundColor: colors.white, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, ...shadow }}>
+              <Categories />
+            </View>
           </View>
         ) : null}
         <View style={{ flex: 1 }}>{children}</View>
       </View>
-
       <Modal visible={shown && !sidebar} transparent animationType="fade" onRequestClose={() => setShown(false)}>
         <View style={{ flex: 1, flexDirection: ROW }}>
-          <View style={{ width: 270, maxWidth: '80%', backgroundColor: colors.goldSoft, paddingTop: insets.top }}>
-            <Row style={{ justifyContent: 'space-between', padding: space.md, borderBottomWidth: 1, borderColor: colors.gold }}>
-              <T weight="bold" size={17} color={colors.primaryDark}>
-                الأصناف
-              </T>
+          <View style={{ width: 270, maxWidth: '80%', backgroundColor: colors.white, paddingTop: insets.top }}>
+            <Row style={{ justifyContent: 'space-between', padding: space.md, borderBottomWidth: 1, borderColor: colors.border }}>
+              <T weight="bold" size={17}>الأصناف</T>
               <Pressable onPress={() => setShown(false)} hitSlop={10} accessibilityRole="button" accessibilityLabel="إغلاق القائمة">
-                <Ionicons name="close" size={24} color={colors.primaryDark} />
+                <Ionicons name="close" size={24} color={colors.text} />
               </Pressable>
             </Row>
             <Categories onPick={() => setShown(false)} />
           </View>
-          <Pressable
-            style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.45)' }}
-            onPress={() => setShown(false)}
-            accessibilityLabel="إغلاق القائمة"
-          />
+          <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.45)' }} onPress={() => setShown(false)} accessibilityLabel="إغلاق القائمة" />
         </View>
       </Modal>
     </Ctx.Provider>
