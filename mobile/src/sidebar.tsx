@@ -27,17 +27,24 @@ function useCurrentRoute() {
 function Item({ icon, label, active, onPress }: { icon: string; label: string; active?: boolean; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: !!active }}
-      style={({ pressed }) => ({ borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: 7, opacity: pressed ? 0.7 : 1, backgroundColor: active ? colors.primary : 'transparent' })}>
+      style={({ pressed }) => ({ borderRadius: radius.md, paddingHorizontal: space.sm, paddingVertical: 6, opacity: pressed ? 0.7 : 1, backgroundColor: active ? colors.gold : 'transparent' })}>
       <Row>
-        <Ionicons name={icon as any} size={18} color={active ? '#fff' : colors.primary} />
-        <T size={14} weight={active ? 'bold' : 'regular'} color={active ? '#fff' : colors.text} numberOfLines={1} style={{ flex: 1 }}>{label}</T>
+        <View style={{ width: 30, height: 30, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center', backgroundColor: active ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.08)' }}>
+          <Ionicons name={icon as any} size={17} color={active ? colors.white : colors.goldSoft} />
+        </View>
+        <T size={14} weight={active ? 'bold' : 'semibold'} color={active ? colors.white : colors.bg} numberOfLines={1} style={{ flex: 1 }}>{label}</T>
       </Row>
     </Pressable>
   );
 }
 
 function Heading({ text }: { text: string }) {
-  return <T size={12} weight="bold" color={colors.muted} style={{ paddingHorizontal: space.sm, marginTop: space.md }}>{text}</T>;
+  return (
+    <Row style={{ paddingHorizontal: space.sm, marginTop: space.lg, marginBottom: space.xs }}>
+      <T size={12} weight="bold" color={colors.gold}>{text}</T>
+      <View style={{ flex: 1, height: 1, backgroundColor: colors.gold, opacity: 0.35 }} />
+    </Row>
+  );
 }
 
 function Categories({ onPick }: { onPick?: () => void }) {
@@ -64,7 +71,7 @@ function Categories({ onPick }: { onPick?: () => void }) {
       ))}
       <Heading text="على أرض الواقع" />
       <Item icon="storefront-outline" label="نقاط البيع والبازارات" active={route?.name === 'SalePoints'} onPress={open('SalePoints')} />
-      {error ? <T size={12} color={colors.danger} style={{ padding: space.sm }}>{error}</T> : null}
+      {error ? <T size={12} color={colors.dangerSoft} style={{ padding: space.sm }}>{error}</T> : null}
     </ScrollView>
   );
 }
@@ -92,7 +99,7 @@ export function SidebarLayout({ children }: { children: ReactNode }) {
     <Ctx.Provider value={value}>
       <View style={{ flex: 1, flexDirection: ROW }}>
         {permanent ? (
-          <View style={{ width: SIDEBAR_WIDTH, backgroundColor: colors.card, borderColor: colors.border, borderEndWidth: 1 }}>
+          <View style={{ width: SIDEBAR_WIDTH, backgroundColor: colors.primaryDark, borderColor: colors.gold, borderEndWidth: 2 }}>
             <Categories />
           </View>
         ) : null}
@@ -100,11 +107,11 @@ export function SidebarLayout({ children }: { children: ReactNode }) {
       </View>
       <Modal visible={shown && !sidebar} transparent animationType="fade" onRequestClose={() => setShown(false)}>
         <View style={{ flex: 1, flexDirection: ROW }}>
-          <View style={{ width: 270, maxWidth: '80%', backgroundColor: colors.card, paddingTop: insets.top }}>
-            <Row style={{ justifyContent: 'space-between', padding: space.md, borderBottomWidth: 1, borderColor: colors.border }}>
-              <T weight="bold" size={17}>الأصناف</T>
+          <View style={{ width: 270, maxWidth: '80%', backgroundColor: colors.primaryDark, paddingTop: insets.top }}>
+            <Row style={{ justifyContent: 'space-between', padding: space.md, borderBottomWidth: 1, borderColor: colors.gold }}>
+              <T weight="bold" size={17} color={colors.white}>الأصناف</T>
               <Pressable onPress={() => setShown(false)} hitSlop={10} accessibilityRole="button" accessibilityLabel="إغلاق القائمة">
-                <Ionicons name="close" size={24} color={colors.text} />
+                <Ionicons name="close" size={24} color={colors.white} />
               </Pressable>
             </Row>
             <Categories onPick={() => setShown(false)} />
