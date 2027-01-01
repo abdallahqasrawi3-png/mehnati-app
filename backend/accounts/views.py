@@ -6,6 +6,7 @@ from django.db.models import Q
 from django.utils import timezone
 from rest_framework import generics, permissions, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
@@ -14,6 +15,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView
 
 from core.audit import audit
+from core.images import prepare_image
 from core.models import City, ContactMessage
 from core.permissions import IsPlatformAdmin
 
@@ -22,6 +24,7 @@ from .password_reset import reset_url, send_reset_email, valid_for_text
 from .serializers import (
     AddressSerializer,
     AdminUserSerializer,
+    AvatarUploadSerializer,
     ChangePasswordSerializer,
     CitySerializer,
     LoginSerializer,
@@ -76,6 +79,21 @@ class MeView(generics.RetrieveUpdateAPIView):
 
     def get_object(self):
         return self.request.user
+
+
+class MyAvatarView(APIView):
+    """The account owner's profile photo. Stored re-encoded, like every uploaded photo."""
+
+    permission_classes = [permissions.IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request):
+        ser = AvatarUploadSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        user = request.user
+        user.avatar = prepare_image(ser.validated_data["image"])
+        user.save(update_fields=["avatar"])
+        return Response(MeSerializer(user, context={"request": request}).data)
 
 
 class ChangePasswordView(APIView):
